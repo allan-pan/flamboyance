@@ -1,21 +1,19 @@
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
+import pandas as pd
 import yfinance as yf
-from config import *
-from helpers import shutdown_ws
 
 
 def fetch_historical_data(symbol):
     ticker = yf.Ticker(symbol)
 
     historical_data = ticker.history(period='max', interval="1d")
-    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now().strftime("%B %d at %H:%M:%S")}
-    
+    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now(timezone.utc).strftime("%B %d at %H:%M:%S")}
     
     return [parse_historical_data(historical_data), current_price]
-    
+
 def parse_historical_data(historical_data):
     historical_data = historical_data.reset_index()
     if "Date" in historical_data.columns:
@@ -29,8 +27,46 @@ def parse_historical_data(historical_data):
 
     return[candle_data.to_dict(orient="records"), volume_data.to_dict(orient="records")]
 
+def fetch_intraday_data(symbol):
+    ticker = yf.Ticker(symbol)
+
+    intraday_data = ticker.history(period='1d', interval="1m", prepost=True)
+    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now(timezone.utc).strftime("%B %d at %H:%M:%S")}
+    
+    return [parse_intraday_data(intraday_data), current_price]
+
+def parse_intraday_data(intraday_data):
+    intraday_data = intraday_data.reset_index()
+    if "Datetime" in intraday_data.columns:
+        intraday_data["time"] = (pd.to_datetime(intraday_data["Datetime"]).astype('int64'))
+    intraday_data.columns = intraday_data.columns.str.lower()
+
+    window = 20
+    threshold = 0.023
+
+    rolling_median_high = intraday_data['high'].rolling(window=window, min_periods=1).median()
+    rolling_median_low = intraday_data['low'].rolling(window=window, min_periods=1).median()
+
+    rolling_baseline = intraday_data['close'].rolling(window=window, min_periods=1).median()
+
+    dev_high = (intraday_data['high'] - rolling_baseline).abs() / rolling_baseline
+    dev_low = (intraday_data['low'] - rolling_baseline).abs() / rolling_baseline
+
+    is_high_outlier = dev_high > threshold
+    is_low_outlier = dev_low > threshold
+
+    intraday_data.loc[is_high_outlier, 'high'] = rolling_median_high
+    intraday_data.loc[is_low_outlier, 'low'] = rolling_median_low
+
+    intraday_data['high'] = intraday_data[['high', 'open', 'close']].max(axis=1)
+    intraday_data['low'] = intraday_data[['low', 'open', 'close']].min(axis=1)
+
+    candle_data = intraday_data[["time", "open", "high", "low", "close"]]
+
+    return(candle_data.to_dict(orient="records"))
+
 @asynccontextmanager
-async def connect(symbol, on_message, shutdown_event):
+async def connect(symbol, on_message):
     def message_handler(trade_data):
         message = {"time": int(trade_data["time"]) / 1000, "price": float(trade_data["price"])} # "symbol": trade_data["id"],
         if trade_data:
@@ -44,7 +80,12 @@ async def connect(symbol, on_message, shutdown_event):
         try:
             yield listen_task
         finally:
-            listen_task.cancel()
+            if not listen_task.done():
+                listen_task.cancel()
+            try:
+                await listen_task
+            except asyncio.CancelledError:
+                pass
  
 async def fetch_price(symbol):
     last_price = None
@@ -52,9 +93,9 @@ async def fetch_price(symbol):
 
     def on_message(message):
         nonlocal current_price 
-        current_price = {k: (datetime.fromtimestamp(message[k]).strftime("%B %d at %H:%M:%S") if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
+        current_price = {k: (datetime.fromtimestamp(message[k], timezone.utc).strftime("%B %d at %H:%M:%S") if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
 
-    async with connect(symbol, on_message, shutdown_ws) as listener:            
+    async with connect(symbol, on_message) as listener:
         while True:
             if current_price is not None and current_price != last_price:
                 last_price = current_price
@@ -64,3 +105,23 @@ async def fetch_price(symbol):
                 return
            
             await asyncio.sleep(1) # config
+
+async def fetch_idcandle(symbol):
+    last_price = None
+    current_price = None
+
+    def on_message(message):
+        print(message)
+        nonlocal current_price 
+        current_price = {k: (int(message[k]) if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
+
+    async with connect(symbol, on_message) as listener:
+        while True:
+            if current_price is not None and current_price != last_price:
+                last_price = current_price
+                yield current_price
+            if listener.done():
+                listener.result()
+                return
+
+            await asyncio.sleep(1)

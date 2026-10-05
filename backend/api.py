@@ -1,42 +1,59 @@
-import asyncio
+import time
+from collections.abc import AsyncIterable
+from typing import TypedDict
 
-import psycopg2
-import psycopg2.extras
-from config import CONN_STRING
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from fastapi.sse import EventSourceResponse
+from pydantic import BaseModel
 from routers import yfinance_api
 
 router = APIRouter()
-
-@router.get("/trades")
-def trades(limit:int = 50):
-    query_limit = limit if 100 > limit > 0 else 50
-    try:
-        with psycopg2.connect(CONN_STRING) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            query = "SELECT * FROM trades ORDER BY timestamp DESC LIMIT %s"
-            cur.execute(query, (query_limit,))
-
-            return cur.fetchall()
-
-    except psycopg2.DatabaseError as e:
-        raise HTTPException(
-            status_code=500, detail=str(e)
-        )
-
-@router.get("/id_candles/{symbol:path}")
-async def id_candles(symbol: str):
-    return "bleh"
 
 @router.get("/quote/{symbol:path}")
 async def quote(symbol: str):
     return yfinance_api.fetch_historical_data(symbol)
 
-class Price:
+@router.get("/quoteid/{symbol:path}")
+async def quoteid(symbol: str):
+    return yfinance_api.fetch_intraday_data(symbol)
+
+class Price(BaseModel):
     time: str
     price: float
 
 @router.get("/price/{symbol:path}", response_class=EventSourceResponse)
-async def price(symbol: str):
+async def price(symbol: str) -> AsyncIterable[Price]:
     async for item in yfinance_api.fetch_price(symbol):
         yield item
+
+class OHLCCandle(TypedDict):
+    time: int
+    open: float
+    high: float
+    low: float
+    close: float
+
+@router.get("/idcandles/{symbol:path}", response_class=EventSourceResponse)
+async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
+    current_minute_key = (int(time.time()) // 60 + 1) * 60
+    current_candle: OHLCCandle | None = None
+
+    async for message in yfinance_api.fetch_idcandle(symbol):
+        minute_key = (int(message["time"]) // 60) * 60
+        price = message["price"]
+
+        if minute_key < current_minute_key:
+            continue
+
+        elif minute_key == current_minute_key:
+            if not current_candle:
+                current_candle = {"time": minute_key, "open": price, "high": price, "low": price, "close": price}
+            else:
+                current_candle["high"] = max(price, current_candle["high"])
+                current_candle["low"] = min(price, current_candle["low"])
+                current_candle["close"] = price
+        else:
+            if current_candle:
+                yield current_candle
+            current_minute_key = minute_key
+            current_candle = {"time": minute_key, "open": price, "high": price, "low": price, "close": price}

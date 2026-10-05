@@ -1,13 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect } from "react";
 import MainChart from '../mainChart'
+import IntradayChart from '../intradayChart'
 
 export const Route = createFileRoute('/quote/$symbol')({
     component: QuotePage,
 })
 
 interface Candle {
-    time: string;
+    time: number;
     open: number;
     high: number;
     low: number;
@@ -20,7 +21,7 @@ interface Volume{
 }
 
 interface Price {
-    time: string;
+    time: number;
     price: number;
 }
 
@@ -30,19 +31,32 @@ function QuotePage() {
     const [candleData, setCandleData] = useState<Candle[]>([]);
 	const [volumeData, setVolumeData] = useState<Volume[]>([]);
     const [priceData, setPriceData] = useState<Price>();
+    const [newCandle, setNewCandle] = useState<Candle>();
+    const [activeChart, setActiveChart] = useState('main');
 
+
+    const updateCandle = (candle: Candle): void => {
+        setNewCandle(candle);
+    }
 
 	useEffect(() => {
 		async function fetchData() {
-            const response = await fetch(`/api/quote/${symbol}`);
+            const endpoint = (activeChart === 'main') ? `/api/quote/${symbol}` : `/api/quoteid/${symbol}`;
+            const response = await fetch(endpoint)
             const quoteData = await response.json();
-            setCandleData(quoteData[0][0]);
-            setVolumeData(quoteData[0][1]);
-            setPriceData(quoteData[1])
+            if (activeChart === 'main') {
+                const [[candle, volume], price] = quoteData;
+                setCandleData(candle);
+                setVolumeData(volume);
+                setPriceData(price);
+            } else {
+                const [candle, price] = quoteData;
+                setCandleData(candle);
+                setPriceData(price)
+            }            
 		}
-
 		fetchData();
-	}, [symbol]);
+	}, [symbol, activeChart]);
 
     useEffect(() => {
         const eventSource = new EventSource(`/api/price/${symbol}`);
@@ -57,10 +71,26 @@ function QuotePage() {
         };
     }, [symbol]);
 
+    useEffect(() => {
+        const eventSource = new EventSource(`/api/idcandles/${symbol}`);
+
+        eventSource.onmessage = (event) => {
+            const candle: Candle = JSON.parse(event.data);
+            updateCandle(candle);
+        };
+
+        return () => {
+            eventSource.close();
+        };
+    }, [symbol]);
 
     return (
         <div className="text-ctp-text min-h-screen bg-ctp-base flex justify-center items-center ">
-            {candleData.length === 0 ? "loading..." : <MainChart priceData={priceData!} symbol={symbol} candleData={candleData} volumeData={volumeData} />} 
+            {candleData.length === 0 ? ("loading...") : activeChart === 'main' ? (
+                <MainChart priceData={priceData!} symbol={symbol} candleData={candleData} volumeData={volumeData} onToggleChart={() => setActiveChart('intraday')} />
+            ) : (
+                <IntradayChart priceData={priceData!} symbol={symbol} candleData={candleData} newCandleData={newCandle!} onToggleChart={() => setActiveChart('main')} />
+            )}
         </div>
 	)
 }

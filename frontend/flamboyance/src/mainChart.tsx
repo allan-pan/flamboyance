@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { createChart, CandlestickSeries, HistogramSeries, type Time } from 'lightweight-charts';
 
 interface Candle {
-    time: string;
+    time: number;
     open: number;
     high: number;
     low: number;
@@ -19,14 +19,23 @@ interface Chart {
     priceData: Price;
     candleData: Candle[];
     volumeData: Volume[];
+    onToggleChart: Function;
 }
 
 interface Price {
-    time: string;
+    time: number;
     price: number;
 }
 
-function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
+const formatNumber = (value: number): string => new Intl.NumberFormat('en', { notation: 'compact', roundingMode: 'trunc', maximumFractionDigits: 1 }).format(value);
+
+const calcYTD = (): number => {
+    const now = new Date();
+    const ytd = new Date(now.getFullYear(), 0, 1);
+    return Math.floor((+now - +ytd) / 1000);
+};
+
+function MainChart({ priceData, symbol, candleData, volumeData, onToggleChart }: Chart) {
     const chartContainerRef = useRef<HTMLDivElement>(null);
     const statusRef = useRef<HTMLDivElement>(null);
     const priceRef = useRef<HTMLDivElement>(null);
@@ -42,15 +51,9 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
             to: now as Time,
         });
     }
-
-    const calcYTD = (): number => {
-        const now = new Date();
-        const ytd = new Date(now.getFullYear(), 0, 1);
-        return Math.floor((+now - +ytd) / 1000);
-    };
-
+    
     useEffect(() => {
-        const formatNumber = (value: number): string => new Intl.NumberFormat('en', { notation: 'compact', roundingMode: 'trunc', maximumFractionDigits: 1 }).format(value);
+        if(!chartContainerRef.current || candleData.length === 0 || volumeData.length === 0) return;
 
         function writeStatus(open: number, high: number, low: number, close: number, volume: number) {
             if (!statusRef.current) return;
@@ -62,8 +65,6 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
             const lastVolume = volumeData[volumeData.length - 1];
             return[lastCandle.open, lastCandle.high, lastCandle.low, lastCandle.close, lastVolume.value];
         }
-
-        if(!chartContainerRef.current) return;
 
         const chart = createChart(chartContainerRef.current, { 
             autoSize: true,
@@ -81,6 +82,7 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
                 fixRightEdge: true,
             },
         });
+
         chartRef.current = chart;
 
         const candleSeries = chart.addSeries(CandlestickSeries);
@@ -92,6 +94,7 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
                 bottom: 0.1,
             }
         })
+
         volumeSeries.priceScale().applyOptions({
             scaleMargins: {
                 top: 0.95,
@@ -99,8 +102,8 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
             }
         })
 
-        candleSeries.setData(candleData);
-        volumeSeries.setData(volumeData);
+        candleSeries.setData(candleData as unknown as { time: Time; open: number; high: number; low: number; close: number }[]);
+        volumeSeries.setData(volumeData as unknown as { time: Time; value: number }[]);
         
         const [open, high, low, close, volume] = getLatestStatus();
         writeStatus(open, high, low, close, volume);
@@ -108,40 +111,37 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
         chart.subscribeCrosshairMove(param => {
             if ( param.point === undefined || !param.time || param.point.x < 0 || param.point.y < 0 ) {
                 const [open, high, low, close, volume] = getLatestStatus();
-                writeStatus(open, high, low, close, volume)
+                writeStatus(open, high, low, close, volume);
             }
-            const candlePoint = param.seriesData.get(candleSeries) as Candle | undefined
-            const volumePoint = param.seriesData.get(volumeSeries) as Volume | undefined
-            if ( (!candlePoint) || (!volumePoint)) return
+            const candlePoint = param.seriesData.get(candleSeries) as Candle | undefined;
+            const volumePoint = param.seriesData.get(volumeSeries) as Volume | undefined;
+            if ( (!candlePoint) || (!volumePoint)) return;
 
-            writeStatus(candlePoint.open, candlePoint.high, candlePoint.low, candlePoint.close, volumePoint.value)
-        })
+            writeStatus(candlePoint.open, candlePoint.high, candlePoint.low, candlePoint.close, volumePoint.value);
+        });
         
         return () => {
             chart.remove();
             chartRef.current = null;
         };
-
     }, [symbol, candleData, volumeData]);
 
     useEffect(() => {        
-        if ((priceRef.current) && (timeRef.current)) {
+        if ((priceRef.current) && (timeRef.current) && priceData) {
             priceRef.current.textContent = ` • ${priceData["price"].toFixed(2)}`;
-            timeRef.current.textContent =  `  as of ${priceData["time"]}`;
-        }
-
-        if(!priceData) return;
+            timeRef.current.textContent =  `  as of ${priceData.time}`;
+        };
     }, [symbol, priceData])
 
     return (
         <div className="relative border-[clamp(10px,2cqw,20px)] border-ctp-mantle rounded-xl w-[85vw] h-[85vh] outline-dotted outline-[clamp(2px,0.2cqw,3px)] outline-ctp-flamingo-600 @container">             
-            <div className="absolute top-0 left-0 z-10 flex flex-wrap items-stretch gap-3 max-w-full text-[clamp(12px,1cqw,18px)]"> 
+            <div className="absolute top-0 left-0 z-10 flex flex-wrap items-stretch gap-1.5 max-w-full text-[clamp(12px,1cqw,18px)]"> 
                 <div className="flex items-baseline bg-ctp-surface0/80 px-3 py-0.5 rounded-md font-sans text-ctp-flamingo-300"> 
                     <div className="font-semibold">{symbol}</div> 
                     <div className="whitespace-pre font-semibold" ref={priceRef}></div> 
                     <div className="whitespace-pre text-[0.75em] font-extralight" ref={timeRef}></div> 
                 </div> 
-                <div className="bg-ctp-surface0/80 font-sans text-ctp-flamingo-300 text-nowrap font-extralight px-3 py-0.5 rounded-md" ref={statusRef}></div> 
+                <div className="bg-ctp-surface0/80 font-sans text-ctp-flamingo-300 text-nowrap font-extralight px-2 py-0.5 rounded-md" ref={statusRef}></div> 
                 <div className="flex gap-1.5">
                     <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => changeTimeframe(2628000)}>1M</button>
                     <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => changeTimeframe(7884000)}>3M</button>
@@ -149,12 +149,12 @@ function MainChart({ priceData, symbol, candleData, volumeData }: Chart) {
                     <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => changeTimeframe(calcYTD())}>YTD</button>
                     <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => changeTimeframe(31536000)}>1Y</button>
                     <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => changeTimeframe(157680000)}>5Y</button>
-                    <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => changeTimeframe(+Date.now())}>MAX</button>
+                    <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => chartRef.current?.timeScale().fitContent()}>MAX</button>
+                    <button className="bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md" type="button" onClick={() => onToggleChart('intraday')}>⇄</button>
                 </div>
             </div>
             <div className="h-full" ref={chartContainerRef} /> 
         </div>
-        
     )
 }
 
