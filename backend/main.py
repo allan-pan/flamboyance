@@ -1,8 +1,18 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from api import router
+from database import create_db_and_tables
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await asyncio.to_thread(create_db_and_tables)
+    yield
+
+app = FastAPI(lifespan=lifespan)
 app.include_router(router)
 app.add_middleware(
     CORSMiddleware,

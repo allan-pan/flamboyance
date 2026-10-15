@@ -2,12 +2,16 @@ import time
 from collections.abc import AsyncIterable
 from typing import TypedDict
 
+from auth import router as auth_router
 from fastapi import APIRouter
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel
 from routers import yfinance_api
+from trades import router as trade_router
 
 router = APIRouter()
+router.include_router(auth_router)
+router.include_router(trade_router)
 
 @router.get("/quote/{symbol:path}")
 async def quote(symbol: str):
@@ -57,3 +61,4 @@ async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
                 yield current_candle
             current_minute_key = minute_key
             current_candle = {"time": minute_key, "open": price, "high": price, "low": price, "close": price}
+

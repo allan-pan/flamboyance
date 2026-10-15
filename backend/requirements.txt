@@ -2,3 +2,6 @@ websockets
 fastapi[standard]
 psycopg2-binary
 yfinance
+pwdlib[argon2]
+pyjwt
+sqlmodel

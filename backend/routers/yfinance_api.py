@@ -1,17 +1,24 @@
 import asyncio
+import math
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 import yfinance as yf
+
 
 
 def fetch_historical_data(symbol):
     ticker = yf.Ticker(symbol)
 
     historical_data = ticker.history(period='max', interval="1d")
-    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now(timezone.utc).strftime("%B %d at %H:%M:%S")}
-    
+    historical_data = historical_data.dropna(subset=["Open", "High", "Low", "Close"])  # from the last fix
+
+    last_price = ticker.fast_info.last_price
+    if last_price is not None and math.isnan(last_price):  # NaN can't be JSON-encoded
+        last_price = None
+    current_price = {"price": last_price, "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S")}
+
     return [parse_historical_data(historical_data), current_price]
 
 def parse_historical_data(historical_data):
@@ -31,7 +38,7 @@ def fetch_intraday_data(symbol):
     ticker = yf.Ticker(symbol)
 
     intraday_data = ticker.history(period='1d', interval="1m", prepost=True)
-    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now(timezone.utc).strftime("%B %d at %H:%M:%S")}
+    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S")}
     
     return [parse_intraday_data(intraday_data), current_price]
 
@@ -93,7 +100,7 @@ async def fetch_price(symbol):
 
     def on_message(message):
         nonlocal current_price 
-        current_price = {k: (datetime.fromtimestamp(message[k], timezone.utc).strftime("%B %d at %H:%M:%S") if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
+        current_price = {k: (datetime.fromtimestamp(message[k], UTC).strftime("%B %d at %H:%M:%S") if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
 
     async with connect(symbol, on_message) as listener:
         while True:
