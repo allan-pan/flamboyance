@@ -6,36 +6,38 @@ export const Route = createFileRoute('/me')({
 })
 
 interface Account {
-  email: string
+ 	email: string
 }
 
 interface Trade {
-  id: string
-  symbol: string
-  trade: 'buy' | 'sell'
-  quantity: string 
-  price: string
-  trade_date: string
-  created_at: string
+	id: string
+	symbol: string
+	trade: 'buy' | 'sell'
+	quantity: string 
+	price: string
+	commission: string
+  	currency: string
+	trade_date: string
+	created_at: string
 }
 
 function today(): string {
-  return new Date().toLocaleDateString('en-CA') 
+  	return new Date().toLocaleDateString('en-CA') 
 }
 
 function AccountCard({ email, onLogout, busy }: { email: string; onLogout: () => void; busy: boolean }) {
   return (
     <div className="w-full p-6 rounded-2xl bg-ctp-mantle shadow-xl border border-ctp-surface0 flex flex-col items-center text-center space-y-4">
-      <h1 className="text-2xl font-bold text-ctp-flamingo">portfolio</h1>
-      <p className="text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1.5 rounded-full border border-ctp-surface1">
-        {email}
-      </p>
-      <button
-        onClick={onLogout}
-        disabled={busy}
-        className="text-light text-ctp-crust bg-ctp-flamingo-500 hover:bg-ctp-flamingo-700 w-full font-semibold py-2 rounded-lg disabled:opacity-50">
-        log out
-      </button>
+		<h1 className="text-2xl font-bold text-ctp-flamingo">portfolio</h1>
+		<p className="text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1.5 rounded-full border border-ctp-surface1">
+			{email}
+		</p>
+		<button
+			onClick={onLogout}
+			disabled={busy}
+			className="text-light text-ctp-crust bg-ctp-flamingo-500 hover:bg-ctp-flamingo-700 w-full font-semibold py-2 rounded-lg disabled:opacity-50">
+			log out
+		</button>
     </div>
   )
 }
@@ -55,6 +57,7 @@ function PortfolioPage() {
 	const [quantity, setQuantity] = useState('')
 	const [price, setPrice] = useState('')
 	const [tradeDate, setTradeDate] = useState(today())
+	const [commission, setCommission] = useState('0')
 	const [submitting, setSubmitting] = useState(false)
 
 	useEffect(() => {
@@ -99,7 +102,7 @@ function PortfolioPage() {
 			const res = await fetch('api/trades', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ symbol, trade, quantity, price, trade_date: tradeDate }),
+				body: JSON.stringify({ symbol, trade, quantity, price, commission, trade_date: tradeDate }),
 			})
 			if (res.status === 401) {
 				navigate({ to: '/login' })
@@ -119,11 +122,31 @@ function PortfolioPage() {
 			)
 			setQuantity('')
 			setPrice('')
+			setCommission('0')
 			setTradeDate('')
 		} catch {
 			setTradeError('server error')
 		} finally {
 			setSubmitting(false)
+		}
+	}
+
+	async function handleDeleteTrade(tradeId: string) {
+    	setTradeError(null)
+		try {
+			const res = await fetch(`api/trades/${tradeId}`, { method: 'DELETE' })
+			if (res.status === 401) {
+				navigate({ to: '/login' })
+				return
+			}
+			if (!res.ok) {
+				const body = await res.json()
+				setTradeError(typeof body.detail === 'string' ? body.detail : 'could not delete the trade')
+				return
+			}
+			setTrades((previous) => previous.filter((trade) => trade.id !== tradeId))
+		} catch {
+			setTradeError('server error')
 		}
 	}
 
@@ -141,9 +164,8 @@ function PortfolioPage() {
 
 return (
     <div className="flex min-h-screen flex-col items-center px-4 pt-30 text-ctp-text">
-        <Link to="/" className="absolute top-0 right-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900" >
-            home →
-        </Link>
+        <Link to="/acb" className="absolute top-0 right-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900" >acb →</Link>
+		<Link to="/" className="absolute top-0 left-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900">← home</Link>
         <div className="w-full max-w-2xl space-y-8">
             <AccountCard email={account.email} onLogout={logout} busy={loggingOut} />
             <section className="space-y-3">
@@ -180,6 +202,14 @@ return (
                         required 
                         className={inputClass} 
                     />
+					<input
+						placeholder="commission"
+						inputMode="decimal"
+						value={commission}
+						onChange={(e) => setCommission(e.target.value)}
+						required
+						className={inputClass}
+					/>
                     <input 
                         type="date" 
                         value={tradeDate} 
@@ -188,7 +218,7 @@ return (
 						onClick={(e) => e.currentTarget.showPicker?.()}
                         max={today()} 
                         required 
-                        className={`col-span-2 ${inputClass}`} 
+                        className={inputClass} 
                     />
                     <button 
                         type="submit" 
@@ -211,6 +241,9 @@ return (
 								<th>trade</th>
 								<th className="text-right">quantity</th>
 								<th className="text-right">price</th>
+								<th className="text-right">commission</th>
+                				<th className="text-right">currency</th>
+								<th></th>
 							</tr>
 						</thead>
 						<tbody>
@@ -218,12 +251,18 @@ return (
 								<tr key={t.id} className="border-b border-ctp-surface0">
 									<td className="py-2">{t.trade_date}</td>
 									<td>{t.symbol}</td>
-									<td className={t.trade === 'buy' ? 'text-green-600' : 'text-red-600'}>
+									<td className={t.trade === 'buy' ? 'text-ctp-green-600' : 'text-ctp-red-600'}>
 										{t.trade}
 									</td>
 									<td className="text-right">{Number(t.quantity).toFixed(4)}</td>
 									<td className="text-right">{Number(t.price).toFixed(2)}</td>
+									<td className="text-right">{Number(t.commission).toFixed(2)}</td>
+                  					<td className="text-right">{t.currency}</td>
+									<td className="text-right">
+										<button onClick={() => handleDeleteTrade(t.id)} className="pl-2 text-sm text-ctp-red-500 hover:text-ctp-red-700">×</button>
+									</td>
 								</tr>
+								
 							))}
 						</tbody>
 					</table>

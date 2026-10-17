@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AcbRouteImport } from './routes/acb'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as RegisterRouteImport } from './routes/register'
@@ -18,6 +19,11 @@ import { Route as QuoteSymbolRouteImport } from './routes/quote.$symbol'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcbRoute = AcbRouteImport.update({
+  id: '/acb',
+  path: '/acb',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -43,6 +49,7 @@ const QuoteSymbolRoute = QuoteSymbolRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/acb': typeof AcbRoute
   '/login': typeof LoginRoute
   '/me': typeof MeRoute
   '/register': typeof RegisterRoute
@@ -50,6 +57,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/acb': typeof AcbRoute
   '/login': typeof LoginRoute
   '/me': typeof MeRoute
   '/register': typeof RegisterRoute
@@ -58,6 +66,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/acb': typeof AcbRoute
   '/login': typeof LoginRoute
   '/me': typeof MeRoute
   '/register': typeof RegisterRoute
@@ -65,14 +74,22 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/me' | '/register' | '/quote/$symbol'
+  fullPaths: '/' | '/acb' | '/login' | '/me' | '/register' | '/quote/$symbol'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/me' | '/register' | '/quote/$symbol'
-  id: '__root__' | '/' | '/login' | '/me' | '/register' | '/quote/$symbol'
+  to: '/' | '/acb' | '/login' | '/me' | '/register' | '/quote/$symbol'
+  id:
+    | '__root__'
+    | '/'
+    | '/acb'
+    | '/login'
+    | '/me'
+    | '/register'
+    | '/quote/$symbol'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AcbRoute: typeof AcbRoute
   LoginRoute: typeof LoginRoute
   MeRoute: typeof MeRoute
   RegisterRoute: typeof RegisterRoute
@@ -86,6 +103,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/acb': {
+      id: '/acb'
+      path: '/acb'
+      fullPath: '/acb'
+      preLoaderRoute: typeof AcbRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -121,6 +145,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AcbRoute: AcbRoute,
   LoginRoute: LoginRoute,
   MeRoute: MeRoute,
   RegisterRoute: RegisterRoute,

@@ -34,6 +34,22 @@ services:
     ports:
       - "8000:8000"
     restart: unless-stopped
+  
+   
+  scheduler:
+    build: ./backend
+    command: ["python", "scheduler.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:?set DB_USER in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:?set DB_NAME in .env}
+    restart: unless-stopped
+    
   frontend:
     build: ./frontend/
     depends_on:

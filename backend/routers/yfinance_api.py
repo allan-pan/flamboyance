@@ -7,7 +7,6 @@ import pandas as pd
 import yfinance as yf
 
 
-
 def fetch_historical_data(symbol):
     ticker = yf.Ticker(symbol)
 
@@ -132,3 +131,15 @@ async def fetch_idcandle(symbol):
                 return
 
             await asyncio.sleep(1)
+
+class CurrencyUnavailable(Exception):
+    """currency not found"""
+    
+def listing_currency(symbol):
+    try:
+        currency = yf.Ticker(symbol).fast_info.currency
+    except Exception as error:
+        raise CurrencyUnavailable(f"couldn't look up the currency for {symbol}: {error}")
+    if not currency: 
+        raise CurrencyUnavailable(f"couldn't find the currency for {symbol}")
+    return currency.upper()

@@ -5,3 +5,4 @@ yfinance
 pwdlib[argon2]
 pyjwt
 sqlmodel
+tzdata

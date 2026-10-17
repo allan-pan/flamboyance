@@ -48,7 +48,7 @@ function LoginPage() {
     }
     return (
         <div className="flex flex-col max-w-sm mx-auto min-h-screen justify-center">
-            <Link to="/" className='absolute top-0 right-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900 mb-4'>home →</Link>
+		    <Link to="/" className="absolute top-0 left-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900">← home</Link>
             <div className='shadow-xl text-ctp-text bg-ctp-mantle outline outline-[clamp(1px,0.1cqw,2px)] outline-ctp-surface0 p-17 rounded-3xl'>
                 <div className='flex items-baseline justify-between w-full'>
                     <h1 className='text-3xl font-bold '>login</h1>
