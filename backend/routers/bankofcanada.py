@@ -3,7 +3,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Numeric
-from sqlmodel import Field, Session, SQLModel
+from sqlmodel import Field, Session, SQLModel, col, select
 
 
 class RateUnavailable(Exception):
@@ -32,3 +32,15 @@ def cad_rate(session: Session, currency: str, on: date) -> Decimal:
     if on == today and on.weekday() < 5:
         message += "; rate is loaded 16:30 ET"
     raise RateUnavailable(message)
+
+def latest_cad_rate(session: Session, currency: str, on: date) -> Decimal:
+    if currency == "CAD":
+        return Decimal(1)
+    row = session.exec(
+        select(FxRate)
+        .where(col(FxRate.currency) == currency, col(FxRate.rate_date) <= on)
+        .order_by(col(FxRate.rate_date).desc())
+    ).first()
+    if row is None:
+        raise RateUnavailable(f"no {currency} rate {on}")
+    return row.rate_to_cad

@@ -1,7 +1,9 @@
 import asyncio
 import math
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pandas as pd
 import yfinance as yf
@@ -143,3 +145,26 @@ def listing_currency(symbol):
     if not currency: 
         raise CurrencyUnavailable(f"couldn't find the currency for {symbol}")
     return currency.upper()
+
+
+PRICE_TTL_SECONDS = 600
+_price_cache: dict[str, tuple[float, Decimal]] = {}
+ 
+ 
+class PriceUnavailable(Exception):
+    """no current price"""
+ 
+ 
+def last_price(symbol: str) -> Decimal:
+    cached = _price_cache.get(symbol)
+    if cached is not None and time.monotonic() - cached[0] < PRICE_TTL_SECONDS:
+        return cached[1]
+    try:
+        price = yf.Ticker(symbol).fast_info.last_price
+    except Exception as error:  
+        raise PriceUnavailable(f"yfinance error for {symbol}: {error}")
+    if price is None or not math.isfinite(price):
+        raise PriceUnavailable(f"no price for {symbol}")
+    value = Decimal(str(price))
+    _price_cache[symbol] = (time.monotonic(), value)
+    return value

@@ -1,8 +1,9 @@
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from acb import Oversold, TradeInput, compute_acb, sales_in_year
 from auth.models import User
@@ -10,9 +11,14 @@ from auth.security import CurrentUser
 from database import SessionDep
 from fastapi import APIRouter, HTTPException, status
 from pydantic import field_validator
-from routers.bankofcanada import RateUnavailable, cad_rate
-from routers.yfinance_api import CurrencyUnavailable, listing_currency
-from sqlalchemy import CheckConstraint, DateTime, Numeric, text
+from routers.bankofcanada import RateUnavailable, cad_rate, latest_cad_rate
+from routers.yfinance_api import (
+    CurrencyUnavailable,
+    PriceUnavailable,
+    last_price,
+    listing_currency,
+)
+from sqlalchemy import CheckConstraint, DateTime, Numeric, func, text
 from sqlmodel import Field, Session, SQLModel, col, select
 
 
@@ -217,29 +223,32 @@ def delete_trade(trade_id: UUID, session: SessionDep, current_user: CurrentUser)
 
 @router.get("/acb/years")
 def acb_years(session: SessionDep, current_user: CurrentUser):
-    this_year = datetime.now(UTC).year
-    trades = _user_trades(session, current_user.id)
-    if not trades:
-        return [this_year]
-    first_year = min(t.trade_date for t in trades).year
-    return list(range(first_year, max(this_year, first_year) + 1))
+    year = datetime.now(UTC).year
+    first_trade = session.exec(
+        select(func.min(col(Trade.trade_date))).where(col(Trade.user_id) == current_user.id)
+    ).one()
+    if first_trade is None:
+        return [year]
+    first_year = first_trade.year
+    return list(range(first_year, max(year, first_year) + 1))
  
  
 @router.get("/acb/summary")
 def acb_summary(year: int, session: SessionDep, current_user: CurrentUser):
-    by_symbol: dict[str, list[Trade]] = {}
-    for trade in _user_trades(session, current_user.id):
-        by_symbol.setdefault(trade.symbol, []).append(trade)
+    sold_symbols = session.exec(
+        select(col(Trade.symbol)).where(
+            col(Trade.user_id) == current_user.id,
+            col(Trade.trade) == "sell",
+            col(Trade.trade_date) >= date(year, 1, 1),
+            col(Trade.trade_date) <= date(year, 12, 31),
+        ).distinct()
+    ).all()
  
     rows = []
-    for symbol in sorted(by_symbol):
-        trades = by_symbol[symbol]
-        if not any(t.trade_date <= date(year, 12, 31) for t in trades):
-            continue 
-
+    for symbol in sorted(sold_symbols):
+        trades = _user_trades(session, current_user.id, symbol)
         for step in sales_in_year([_as_input(t) for t in trades], year):
             rows.append(_sale_row(step, symbol))
-        
     return sorted(rows, key=lambda row: (row["trade_date"], row["symbol"]))
  
  
@@ -248,3 +257,55 @@ def acb_history(symbol: str, session: SessionDep, current_user: CurrentUser):
     trades = _user_trades(session, current_user.id, symbol.strip().upper())
     steps = compute_acb([_as_input(t) for t in trades])
     return [asdict(step) | {"currency": "CAD"} for step in steps]
+
+
+@router.get("/holdings")
+def holdings(session: SessionDep, current_user: CurrentUser):
+    today = datetime.now(ZoneInfo("America/Toronto")).date()
+    by_symbol: dict[str, list[Trade]] = {}
+    for trade in _user_trades(session, current_user.id):
+        by_symbol.setdefault(trade.symbol, []).append(trade)
+ 
+    rows = []
+    for symbol in sorted(by_symbol):
+        trades_for_symbol = by_symbol[symbol]
+        steps = compute_acb([_as_input(t) for t in trades_for_symbol])
+        if not steps or steps[-1].shares_held_after == 0:
+            continue  
+
+        last = steps[-1]
+        currency = trades_for_symbol[0].currency
+        cost = last.total_cost_after.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        row = {
+            "symbol": symbol,
+            "currency": currency,
+            "shares": _text_or_none(last.shares_held_after),
+            "price": None,
+            "cost_cad": _text_or_none(cost),
+            "market_value_cad": None,
+            "gain_cad": None,
+            "gain_pct": None,
+            "weight_pct": None,
+            "note": None,
+        }
+        try:
+            price = last_price(symbol)
+            rate = latest_cad_rate(session, currency, today)
+            value = (last.shares_held_after * price * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            gain = value - cost
+            row.update({
+                "price": _text_or_none(price),
+                "market_value_cad": _text_or_none(value),
+                "gain_cad": _text_or_none(gain),
+                "gain_pct": _text_or_none((gain / cost * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+                if cost else None,
+            })
+        except (PriceUnavailable, RateUnavailable) as error:
+            row["note"] = str(error)
+        rows.append(row)
+    total = sum((Decimal(row["market_value_cad"]) for row in rows if row["market_value_cad"] is not None), Decimal(0))
+    for row in rows:
+        row["total_value_cad"] = _text_or_none(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        if row["market_value_cad"] is not None and total > 0:
+            row["weight_pct"] = _text_or_none((Decimal(row["market_value_cad"]) / total * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return rows
