@@ -15,37 +15,41 @@ from .security import (
     set_auth_cookie,
 )
 
-router = APIRouter(prefix='/oauth')
+router = APIRouter(prefix="/oauth")
+
 
 @router.get("/me")
 async def auth(current_user: CurrentUser):
     return UserPublic(email=current_user.email)
 
+
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(session: SessionDep, new_user: UserCreate):
     try:
-        return services.create_user(session, new_user.email.lower(), get_password_hash(new_user.password))
+        return services.create_user(
+            session, new_user.email.lower(), get_password_hash(new_user.password)
+        )
     except services.EmailTaken:
         raise HTTPException(status.HTTP_409_CONFLICT, "already registered")
 
+
 @router.post("/login")
-def login(response: Response, session: SessionDep, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):
+def login(
+    response: Response,
+    session: SessionDep,
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+):
     user = authenticate_user(session, form_data.username.lower(), form_data.password)
     if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password",)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Incorrect email or password",
+        )
     set_auth_cookie(response, create_access_token(user.id))
     return user
+
 
 @router.post("/logout")
 def logout(response: Response):
     clear_auth_cookie(response)
     return {"logged out": True}
-
-
-
-
-
-
-
-
-

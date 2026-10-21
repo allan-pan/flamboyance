@@ -17,9 +17,7 @@ SERIES_PATTERN = re.compile(r"^FX([A-Z]{3})CAD$")
 
 
 def _fetch_group(start: date, end: date) -> dict[str, dict[date, Decimal]]:
-    url = (
-        f"https://www.bankofcanada.ca/valet/observations/group/{GROUP}/json?start_date={start.isoformat()}&end_date={end.isoformat()}"
-    )
+    url = f"https://www.bankofcanada.ca/valet/observations/group/{GROUP}/json?start_date={start.isoformat()}&end_date={end.isoformat()}"
     with urlopen(url, timeout=30) as response:
         payload = json.load(response)
 
@@ -33,7 +31,13 @@ def _fetch_group(start: date, end: date) -> dict[str, dict[date, Decimal]]:
     return rates
 
 
-def new_rows(published: dict[date, Decimal], start: date, end: date, today: date, stored: set[date]) -> dict[date, Decimal]:
+def new_rows(
+    published: dict[date, Decimal],
+    start: date,
+    end: date,
+    today: date,
+    stored: set[date],
+) -> dict[date, Decimal]:
     rows = {}
     day = start
     while day <= end:
@@ -41,7 +45,9 @@ def new_rows(published: dict[date, Decimal], start: date, end: date, today: date
             if day in published:
                 rows[day] = published[day]
             elif day < today or (day == today and day.weekday() >= 5):
-                nearest = min(published, key=lambda p: (abs((p - day).days), p), default=None)
+                nearest = min(
+                    published, key=lambda p: (abs((p - day).days), p), default=None
+                )
                 if nearest is not None:
                     rows[day] = published[nearest]
         day += timedelta(days=1)
@@ -53,7 +59,9 @@ def sync(session: Session, start: date, end: date, today: date) -> int:
         start - timedelta(days=NEIGHBOUR_DAYS), end + timedelta(days=NEIGHBOUR_DAYS)
     )
     existing = session.exec(
-        select(FxRate).where(col(FxRate.rate_date) >= start, col(FxRate.rate_date) <= end)
+        select(FxRate).where(
+            col(FxRate.rate_date) >= start, col(FxRate.rate_date) <= end
+        )
     ).all()
     stored = {(row.currency, row.rate_date) for row in existing}
 

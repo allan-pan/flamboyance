@@ -31,8 +31,10 @@ DUMMY_HASH = password_hash.hash("timingdummypassword")
 
 oauth2 = OAuth2PasswordBearer(tokenUrl="oauth/token")
 
+
 def get_password_hash(password: str):
     return password_hash.hash(password)
+
 
 def authenticate_user(session: Session, email: str, password: str):
     user = services.get_user_by_email(session, email)
@@ -44,26 +46,27 @@ def authenticate_user(session: Session, email: str, password: str):
     return user
 
 
-
 def create_access_token(user_id: UUID | str):
     now = datetime.now(UTC)
     pl = {
         "sub": str(user_id),
         "iat": now,
-        "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+        "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     }
     return jwt.encode(pl, SECRET_KEY, algorithm=ALGORITHM)
+
 
 def set_auth_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
         max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        httponly=True, 
+        httponly=True,
         secure=COOKIE_SECURE,
         samesite="lax",
         path="/",
     )
+
 
 def clear_auth_cookie(response: Response) -> None:
     response.delete_cookie(
@@ -74,22 +77,31 @@ def clear_auth_cookie(response: Response) -> None:
         samesite="lax",
     )
 
-def get_current_user(session: SessionDep, token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None):
+
+def get_current_user(
+    session: SessionDep, token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None
+):
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="not authen",
-        headers={"WWW-AUTHENTICATE": "Bearer"}
+        headers={"WWW-AUTHENTICATE": "Bearer"},
     )
     if token is None:
         raise unauthorized
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]},)
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
     except InvalidTokenError:
         raise unauthorized
-    
+
     user = services.get_user_by_id(session, payload["sub"])
     if user is None:
         raise unauthorized
     return user
+
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

@@ -6,7 +6,7 @@ from decimal import Decimal
 @dataclass(frozen=True)
 class TradeInput:
     trade_date: date
-    trade: str  
+    trade: str
     quantity: Decimal
     price: Decimal
     commission: Decimal = Decimal(0)
@@ -27,9 +27,10 @@ class AcbStep:
     commission: Decimal
     shares_held_after: Decimal
     total_cost_after: Decimal
-    cost_per_share_after: Decimal | None 
-    cost_of_shares_sold: Decimal | None 
-    realized_gain: Decimal | None  
+    cost_per_share_after: Decimal | None
+    cost_of_shares_sold: Decimal | None
+    realized_gain: Decimal | None
+
 
 def time_order_key(trade_date: date, trade: str):
     return (trade_date, 0 if trade == "buy" else 1)
@@ -39,10 +40,10 @@ def compute_acb(trades: list[TradeInput]) -> list[AcbStep]:
     shares_held = Decimal(0)
     total_cost = Decimal(0)
     steps = []
- 
+
     for trade in sorted(trades, key=lambda t: time_order_key(t.trade_date, t.trade)):
         if trade.trade == "buy":
-            total_cost += trade.quantity * trade.price + trade.commission  # commission is part of cost
+            total_cost += trade.quantity * trade.price + trade.commission
             shares_held += trade.quantity
             cost_of_shares_sold = None
             realized_gain = None
@@ -50,11 +51,11 @@ def compute_acb(trades: list[TradeInput]) -> list[AcbStep]:
             if trade.quantity > shares_held:
                 raise Oversold(trade, shares_held)
             cost_of_shares_sold = total_cost * trade.quantity / shares_held
-            proceeds = trade.quantity * trade.price - trade.commission  # commission reduces proceeds
+            proceeds = trade.quantity * trade.price - trade.commission
             realized_gain = proceeds - cost_of_shares_sold
             total_cost -= cost_of_shares_sold
             shares_held -= trade.quantity
- 
+
         steps.append(
             AcbStep(
                 trade_date=trade.trade_date,
@@ -70,7 +71,6 @@ def compute_acb(trades: list[TradeInput]) -> list[AcbStep]:
             )
         )
     return steps
-
 
 
 def sales_in_year(trades: list[TradeInput], year: int) -> list[AcbStep]:

@@ -12,15 +12,19 @@ import yfinance as yf
 def fetch_historical_data(symbol):
     ticker = yf.Ticker(symbol)
 
-    historical_data = ticker.history(period='max', interval="1d")
-    historical_data = historical_data.dropna(subset=["Open", "High", "Low", "Close"])  # from the last fix
+    historical_data = ticker.history(period="max", interval="1d")
+    historical_data = historical_data.dropna(subset=["Open", "High", "Low", "Close"])
 
     last_price = ticker.fast_info.last_price
-    if last_price is not None and math.isnan(last_price):  # NaN can't be JSON-encoded
+    if last_price is not None and math.isnan(last_price):
         last_price = None
-    current_price = {"price": last_price, "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S")}
+    current_price = {
+        "price": last_price,
+        "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S"),
+    }
 
     return [parse_historical_data(historical_data), current_price]
+
 
 def parse_historical_data(historical_data):
     historical_data = historical_data.reset_index()
@@ -28,62 +32,84 @@ def parse_historical_data(historical_data):
         historical_data["time"] = historical_data["Date"].dt.strftime("%Y-%m-%d")
 
     historical_data.columns = historical_data.columns.str.lower()
-    historical_data.rename(columns={'volume': 'value'}, inplace=True)
+    historical_data.rename(columns={"volume": "value"}, inplace=True)
 
     volume_data = historical_data[["time", "value"]]
     candle_data = historical_data[["time", "open", "high", "low", "close"]]
 
-    return[candle_data.to_dict(orient="records"), volume_data.to_dict(orient="records")]
+    return [
+        candle_data.to_dict(orient="records"),
+        volume_data.to_dict(orient="records"),
+    ]
+
 
 def fetch_intraday_data(symbol):
     ticker = yf.Ticker(symbol)
 
-    intraday_data = ticker.history(period='1d', interval="1m", prepost=True)
-    current_price = {"price": ticker.fast_info.last_price, "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S")}
-    
+    intraday_data = ticker.history(period="1d", interval="1m", prepost=True)
+    current_price = {
+        "price": ticker.fast_info.last_price,
+        "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S"),
+    }
+
     return [parse_intraday_data(intraday_data), current_price]
+
 
 def parse_intraday_data(intraday_data):
     intraday_data = intraday_data.reset_index()
     if "Datetime" in intraday_data.columns:
-        intraday_data["time"] = (pd.to_datetime(intraday_data["Datetime"]).astype('int64'))
+        intraday_data["time"] = pd.to_datetime(intraday_data["Datetime"]).astype(
+            "int64"
+        )
     intraday_data.columns = intraday_data.columns.str.lower()
 
     window = 20
     threshold = 0.023
 
-    rolling_median_high = intraday_data['high'].rolling(window=window, min_periods=1).median()
-    rolling_median_low = intraday_data['low'].rolling(window=window, min_periods=1).median()
+    rolling_median_high = (
+        intraday_data["high"].rolling(window=window, min_periods=1).median()
+    )
+    rolling_median_low = (
+        intraday_data["low"].rolling(window=window, min_periods=1).median()
+    )
 
-    rolling_baseline = intraday_data['close'].rolling(window=window, min_periods=1).median()
+    rolling_baseline = (
+        intraday_data["close"].rolling(window=window, min_periods=1).median()
+    )
 
-    dev_high = (intraday_data['high'] - rolling_baseline).abs() / rolling_baseline
-    dev_low = (intraday_data['low'] - rolling_baseline).abs() / rolling_baseline
+    dev_high = (intraday_data["high"] - rolling_baseline).abs() / rolling_baseline
+    dev_low = (intraday_data["low"] - rolling_baseline).abs() / rolling_baseline
 
     is_high_outlier = dev_high > threshold
     is_low_outlier = dev_low > threshold
 
-    intraday_data.loc[is_high_outlier, 'high'] = rolling_median_high
-    intraday_data.loc[is_low_outlier, 'low'] = rolling_median_low
+    intraday_data.loc[is_high_outlier, "high"] = rolling_median_high
+    intraday_data.loc[is_low_outlier, "low"] = rolling_median_low
 
-    intraday_data['high'] = intraday_data[['high', 'open', 'close']].max(axis=1)
-    intraday_data['low'] = intraday_data[['low', 'open', 'close']].min(axis=1)
+    intraday_data["high"] = intraday_data[["high", "open", "close"]].max(axis=1)
+    intraday_data["low"] = intraday_data[["low", "open", "close"]].min(axis=1)
 
     candle_data = intraday_data[["time", "open", "high", "low", "close"]]
 
-    return(candle_data.to_dict(orient="records"))
+    return candle_data.to_dict(orient="records")
+
 
 @asynccontextmanager
 async def connect(symbol, on_message):
     def message_handler(trade_data):
-        message = {"time": int(trade_data["time"]) / 1000, "price": float(trade_data["price"])} # "symbol": trade_data["id"],
+        message = {
+            "time": int(trade_data["time"]) / 1000,
+            "price": float(trade_data["price"]),
+        }
         if trade_data:
             on_message(message)
 
     async with yf.AsyncWebSocket() as websocket:
         await websocket.subscribe(symbol)
 
-        listen_task = asyncio.create_task(websocket.listen(message_handler=message_handler))
+        listen_task = asyncio.create_task(
+            websocket.listen(message_handler=message_handler)
+        )
 
         try:
             yield listen_task
@@ -94,34 +120,23 @@ async def connect(symbol, on_message):
                 await listen_task
             except asyncio.CancelledError:
                 pass
- 
+
+
 async def fetch_price(symbol):
     last_price = None
     current_price = None
 
     def on_message(message):
-        nonlocal current_price 
-        current_price = {k: (datetime.fromtimestamp(message[k], UTC).strftime("%B %d at %H:%M:%S") if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
-
-    async with connect(symbol, on_message) as listener:
-        while True:
-            if current_price is not None and current_price != last_price:
-                last_price = current_price
-                yield current_price
-            if listener.done():
-                listener.result()
-                return
-           
-            await asyncio.sleep(1) # config
-
-async def fetch_idcandle(symbol):
-    last_price = None
-    current_price = None
-
-    def on_message(message):
-        print(message)
-        nonlocal current_price 
-        current_price = {k: (int(message[k]) if k == "time" else message[k]) for k in ["time", "price"] if k in message} 
+        nonlocal current_price
+        current_price = {
+            k: (
+                datetime.fromtimestamp(message[k], UTC).strftime("%B %d at %H:%M:%S")
+                if k == "time"
+                else message[k]
+            )
+            for k in ["time", "price"]
+            if k in message
+        }
 
     async with connect(symbol, on_message) as listener:
         while True:
@@ -134,34 +149,63 @@ async def fetch_idcandle(symbol):
 
             await asyncio.sleep(1)
 
+
+async def fetch_idcandle(symbol):
+    last_price = None
+    current_price = None
+
+    def on_message(message):
+        print(message)
+        nonlocal current_price
+        current_price = {
+            k: (int(message[k]) if k == "time" else message[k])
+            for k in ["time", "price"]
+            if k in message
+        }
+
+    async with connect(symbol, on_message) as listener:
+        while True:
+            if current_price is not None and current_price != last_price:
+                last_price = current_price
+                yield current_price
+            if listener.done():
+                listener.result()
+                return
+
+            await asyncio.sleep(1)
+
+
 class CurrencyUnavailable(Exception):
     """currency not found"""
-    
+
+
 def listing_currency(symbol):
     try:
         currency = yf.Ticker(symbol).fast_info.currency
     except Exception as error:
-        raise CurrencyUnavailable(f"couldn't look up the currency for {symbol}: {error}")
-    if not currency: 
+        raise CurrencyUnavailable(
+            f"couldn't look up the currency for {symbol}: {error}"
+        )
+    if not currency:
         raise CurrencyUnavailable(f"couldn't find the currency for {symbol}")
     return currency.upper()
 
 
 PRICE_TTL_SECONDS = 600
 _price_cache: dict[str, tuple[float, Decimal]] = {}
- 
- 
+
+
 class PriceUnavailable(Exception):
     """no current price"""
- 
- 
+
+
 def last_price(symbol: str) -> Decimal:
     cached = _price_cache.get(symbol)
     if cached is not None and time.monotonic() - cached[0] < PRICE_TTL_SECONDS:
         return cached[1]
     try:
         price = yf.Ticker(symbol).fast_info.last_price
-    except Exception as error:  
+    except Exception as error:
         raise PriceUnavailable(f"yfinance error for {symbol}: {error}")
     if price is None or not math.isfinite(price):
         raise PriceUnavailable(f"no price for {symbol}")

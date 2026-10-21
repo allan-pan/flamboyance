@@ -13,22 +13,27 @@ router = APIRouter()
 router.include_router(auth_router)
 router.include_router(trade_router)
 
+
 @router.get("/quote/{symbol:path}")
 async def quote(symbol: str):
     return yfinance_api.fetch_historical_data(symbol)
+
 
 @router.get("/quoteid/{symbol:path}")
 async def quoteid(symbol: str):
     return yfinance_api.fetch_intraday_data(symbol)
 
+
 class Price(BaseModel):
     time: str
     price: float
+
 
 @router.get("/price/{symbol:path}", response_class=EventSourceResponse)
 async def price(symbol: str) -> AsyncIterable[Price]:
     async for item in yfinance_api.fetch_price(symbol):
         yield item
+
 
 class OHLCCandle(TypedDict):
     time: int
@@ -36,6 +41,7 @@ class OHLCCandle(TypedDict):
     high: float
     low: float
     close: float
+
 
 @router.get("/idcandles/{symbol:path}", response_class=EventSourceResponse)
 async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
@@ -51,7 +57,13 @@ async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
 
         elif minute_key == current_minute_key:
             if not current_candle:
-                current_candle = {"time": minute_key, "open": price, "high": price, "low": price, "close": price}
+                current_candle = {
+                    "time": minute_key,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                }
             else:
                 current_candle["high"] = max(price, current_candle["high"])
                 current_candle["low"] = min(price, current_candle["low"])
@@ -60,5 +72,10 @@ async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
             if current_candle:
                 yield current_candle
             current_minute_key = minute_key
-            current_candle = {"time": minute_key, "open": price, "high": price, "low": price, "close": price}
-
+            current_candle = {
+                "time": minute_key,
+                "open": price,
+                "high": price,
+                "low": price,
+                "close": price,
+            }

@@ -28,19 +28,29 @@ def cad_rate(session: Session, currency: str, on: date) -> Decimal:
         return row.rate_to_cad
 
     message = f"no {currency} rate loaded for {on}"
-    today = datetime.now(ZoneInfo("America/Toronto")).date() 
+    today = datetime.now(ZoneInfo("America/Toronto")).date()
     if on == today and on.weekday() < 5:
         message += "; rate is loaded 16:30 ET"
     raise RateUnavailable(message)
 
-def latest_cad_rate(session: Session, currency: str, on: date) -> Decimal:
-    if currency == "CAD":
-        return Decimal(1)
-    row = session.exec(
+
+def latest_cad_rates(
+    session: Session, currencies: set[str], on: date
+) -> dict[str, Decimal]:
+    rates: dict[str, Decimal] = {}
+    wanted = set(currencies)
+    if "CAD" in wanted:
+        rates["CAD"] = Decimal(1)
+        wanted = wanted - {"CAD"}
+    if not wanted:
+        return rates
+
+    rows = session.exec(
         select(FxRate)
-        .where(col(FxRate.currency) == currency, col(FxRate.rate_date) <= on)
-        .order_by(col(FxRate.rate_date).desc())
-    ).first()
-    if row is None:
-        raise RateUnavailable(f"no {currency} rate {on}")
-    return row.rate_to_cad
+        .where(col(FxRate.currency).in_(wanted), col(FxRate.rate_date) <= on)
+        .order_by(col(FxRate.currency), col(FxRate.rate_date).desc())
+        .distinct(col(FxRate.currency))
+    ).all()
+    for row in rows:
+        rates[row.currency] = row.rate_to_cad
+    return rates

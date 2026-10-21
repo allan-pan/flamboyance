@@ -1,36 +1,33 @@
-import { useEffect, useState } from 'react'
-import { useRouterState } from '@tanstack/react-router'
+import { useEffect, useState } from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { getJson } from "./api";
+import { OAUTH } from "./endpoints";
 
 export interface SessionUser {
-  email: string
+    email: string;
 }
 
 export function useSession() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const [user, setUser] = useState<SessionUser | null>(null)
-  const [checked, setChecked] = useState(false)
+    const pathname = useRouterState({ select: (s) => s.location.pathname });
+    const [user, setUser] = useState<SessionUser | null>(null);
+    const [checked, setChecked] = useState(false);
 
     useEffect(() => {
-        let active = true
+        let active = true;
 
         async function check() {
-            let found: SessionUser | null = null
-            try {
-                const res = await fetch('/api/oauth/me')
-                if (res.ok) found = await res.json()
-            } catch {
-            }
+            const found = await getJson<SessionUser>(`${OAUTH}/me`);
             if (active) {
-                setUser(found)
-                setChecked(true)
+                setUser(found);
+                setChecked(true);
             }
         }
 
-        check()
+        check();
         return () => {
-            active = false
-        }
-    }, [pathname])
+            active = false;
+        };
+    }, [pathname]);
 
-    return { user, checked }
+    return { user, checked };
 }

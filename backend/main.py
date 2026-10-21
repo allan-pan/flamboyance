@@ -12,6 +12,7 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(create_db_and_tables)
     yield
 
+
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
 app.add_middleware(

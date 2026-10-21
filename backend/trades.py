@@ -11,7 +11,7 @@ from auth.security import CurrentUser
 from database import SessionDep
 from fastapi import APIRouter, HTTPException, status
 from pydantic import field_validator
-from routers.bankofcanada import RateUnavailable, cad_rate, latest_cad_rate
+from routers.bankofcanada import RateUnavailable, cad_rate, latest_cad_rates
 from routers.yfinance_api import (
     CurrencyUnavailable,
     PriceUnavailable,
@@ -24,6 +24,7 @@ from sqlmodel import Field, Session, SQLModel, col, select
 
 def _utcnow():
     return datetime.now(UTC)
+
 
 class Trade(SQLModel, table=True):
     __tablename__ = "trades"  # type: ignore[assignment]
@@ -41,7 +42,6 @@ class Trade(SQLModel, table=True):
         sa_column_kwargs={"server_default": text("uuidv7()")},
     )
 
-
     user_id: UUID = Field(foreign_key="users.id", index=True)
     symbol: str = Field(max_length=12, index=True)
     trade: str = Field(max_length=4)
@@ -49,10 +49,11 @@ class Trade(SQLModel, table=True):
     price: Decimal = Field(sa_type=Numeric(18, 4))
     commission: Decimal = Field(sa_type=Numeric(18, 4))
     currency: str = Field(max_length=3)
-    fx_rate_to_cad: Decimal = Field(sa_type=Numeric(18, 8)) 
+    fx_rate_to_cad: Decimal = Field(sa_type=Numeric(18, 8))
     trade_date: date = Field(index=True)
-    created_at: datetime = Field(default_factory=_utcnow, sa_type=DateTime(timezone=True))
-
+    created_at: datetime = Field(
+        default_factory=_utcnow, sa_type=DateTime(timezone=True)
+    )
 
 
 class TradeCreate(SQLModel):
@@ -62,14 +63,13 @@ class TradeCreate(SQLModel):
     price: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
     commission: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
     trade_date: date
- 
+
     @field_validator("trade_date")
     @classmethod
     def trade_date_must_not_be_future(cls, trade_date):
         if trade_date > datetime.now(UTC).date() + timedelta(days=1):
             raise ValueError("trade in the future")
         return trade_date
-
 
 
 class TradePublic(SQLModel):
@@ -83,6 +83,7 @@ class TradePublic(SQLModel):
     fx_rate_to_cad: Decimal
     trade_date: date
     created_at: datetime
+
 
 class AcbStepResponse(SQLModel):
     trade_date: date
@@ -100,11 +101,13 @@ class AcbStepResponse(SQLModel):
 class InsufficientShares(Exception):
     """not enough shares"""
 
+
 def _user_trades(session: Session, user_id, symbol: str | None = None):
     statement = select(Trade).where(col(Trade.user_id) == user_id)
     if symbol is not None:
         statement = statement.where(col(Trade.symbol) == symbol)
     return list(session.exec(statement).all())
+
 
 def _as_input(trade):
     return TradeInput(
@@ -139,9 +142,9 @@ def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
 
     currency = listing_currency(symbol)
     fx_rate = cad_rate(session, currency, new_trade.trade_date)
- 
+
     session.exec(select(User).where(col(User.id) == user_id).with_for_update()).one()
- 
+
     new_input = TradeInput(
         trade_date=new_trade.trade_date,
         trade=new_trade.trade,
@@ -155,7 +158,7 @@ def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
             compute_acb(history + [new_input])
         except Oversold:
             raise InsufficientShares("not enough shares")
- 
+
     saved_trade = Trade(
         user_id=user_id,
         symbol=symbol,
@@ -172,9 +175,10 @@ def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
     session.commit()
     session.refresh(saved_trade)
     return saved_trade
- 
+
 
 router = APIRouter(prefix="/trades")
+
 
 @router.get("", response_model=list[TradePublic])
 def get_trades(session: SessionDep, current_user: CurrentUser):
@@ -197,14 +201,18 @@ def add_trade(new_trade: TradeCreate, session: SessionDep, current_user: Current
 
 @router.delete("/{trade_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_trade(trade_id: UUID, session: SessionDep, current_user: CurrentUser):
-    session.exec(select(User).where(col(User.id) == current_user.id).with_for_update()).one()
- 
+    session.exec(
+        select(User).where(col(User.id) == current_user.id).with_for_update()
+    ).one()
+
     trade = session.exec(
-        select(Trade).where(col(Trade.id) == trade_id, col(Trade.user_id) == current_user.id)
+        select(Trade).where(
+            col(Trade.id) == trade_id, col(Trade.user_id) == current_user.id
+        )
     ).first()
     if trade is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "trade not found")
- 
+
     others = [
         _as_input(t)
         for t in _user_trades(session, current_user.id, trade.symbol)
@@ -214,44 +222,52 @@ def delete_trade(trade_id: UUID, session: SessionDep, current_user: CurrentUser)
         compute_acb(others)
     except Oversold:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "later sell depends on this trade"
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "later sell depends on this trade"
         )
- 
+
     session.delete(trade)
     session.commit()
+
 
 @router.get("/acb/years")
 def acb_years(session: SessionDep, current_user: CurrentUser):
     year = datetime.now(UTC).year
     first_trade = session.exec(
-        select(func.min(col(Trade.trade_date))).where(col(Trade.user_id) == current_user.id)
+        select(func.min(col(Trade.trade_date))).where(
+            col(Trade.user_id) == current_user.id
+        )
     ).one()
     if first_trade is None:
         return [year]
     first_year = first_trade.year
     return list(range(first_year, max(year, first_year) + 1))
- 
- 
+
+
 @router.get("/acb/summary")
 def acb_summary(year: int, session: SessionDep, current_user: CurrentUser):
     sold_symbols = session.exec(
-        select(col(Trade.symbol)).where(
+        select(col(Trade.symbol))
+        .where(
             col(Trade.user_id) == current_user.id,
             col(Trade.trade) == "sell",
             col(Trade.trade_date) >= date(year, 1, 1),
             col(Trade.trade_date) <= date(year, 12, 31),
-        ).distinct()
+        )
+        .distinct()
     ).all()
- 
+
+    by_symbol: dict[str, list[Trade]] = {}
+    for trade in _user_trades(session, current_user.id):
+        by_symbol.setdefault(trade.symbol, []).append(trade)
+
     rows = []
     for symbol in sorted(sold_symbols):
-        trades = _user_trades(session, current_user.id, symbol)
+        trades = by_symbol.get(symbol, [])
         for step in sales_in_year([_as_input(t) for t in trades], year):
             rows.append(_sale_row(step, symbol))
     return sorted(rows, key=lambda row: (row["trade_date"], row["symbol"]))
- 
- 
+
+
 @router.get("/acb/history", response_model=list[AcbStepResponse])
 def acb_history(symbol: str, session: SessionDep, current_user: CurrentUser):
     trades = _user_trades(session, current_user.id, symbol.strip().upper())
@@ -265,13 +281,16 @@ def holdings(session: SessionDep, current_user: CurrentUser):
     by_symbol: dict[str, list[Trade]] = {}
     for trade in _user_trades(session, current_user.id):
         by_symbol.setdefault(trade.symbol, []).append(trade)
- 
+
+    currencies = {trades[0].currency for trades in by_symbol.values()}
+    rates = latest_cad_rates(session, currencies, today)
+
     rows = []
     for symbol in sorted(by_symbol):
         trades_for_symbol = by_symbol[symbol]
         steps = compute_acb([_as_input(t) for t in trades_for_symbol])
         if not steps or steps[-1].shares_held_after == 0:
-            continue  
+            continue
 
         last = steps[-1]
         currency = trades_for_symbol[0].currency
@@ -290,22 +309,46 @@ def holdings(session: SessionDep, current_user: CurrentUser):
         }
         try:
             price = last_price(symbol)
-            rate = latest_cad_rate(session, currency, today)
-            value = (last.shares_held_after * price * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if currency not in rates:
+                raise RateUnavailable(f"no {currency} rate {today}")
+            rate = rates[currency]
+            value = (last.shares_held_after * price * rate).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
             gain = value - cost
-            row.update({
-                "price": _text_or_none(price),
-                "market_value_cad": _text_or_none(value),
-                "gain_cad": _text_or_none(gain),
-                "gain_pct": _text_or_none((gain / cost * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-                if cost else None,
-            })
+            row.update(
+                {
+                    "price": _text_or_none(price),
+                    "market_value_cad": _text_or_none(value),
+                    "gain_cad": _text_or_none(gain),
+                    "gain_pct": _text_or_none(
+                        (gain / cost * 100).quantize(
+                            Decimal("0.01"), rounding=ROUND_HALF_UP
+                        )
+                    )
+                    if cost
+                    else None,
+                }
+            )
         except (PriceUnavailable, RateUnavailable) as error:
             row["note"] = str(error)
         rows.append(row)
-    total = sum((Decimal(row["market_value_cad"]) for row in rows if row["market_value_cad"] is not None), Decimal(0))
+    total = sum(
+        (
+            Decimal(row["market_value_cad"])
+            for row in rows
+            if row["market_value_cad"] is not None
+        ),
+        Decimal(0),
+    )
     for row in rows:
-        row["total_value_cad"] = _text_or_none(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        row["total_value_cad"] = _text_or_none(
+            total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        )
         if row["market_value_cad"] is not None and total > 0:
-            row["weight_pct"] = _text_or_none((Decimal(row["market_value_cad"]) / total * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            row["weight_pct"] = _text_or_none(
+                (Decimal(row["market_value_cad"]) / total * 100).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            )
     return rows
