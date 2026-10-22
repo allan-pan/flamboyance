@@ -1,0 +1,53 @@
+x-production-domain: ${DOMAIN:?set DOMAIN in .env.prod}
+x-production-db-user: ${DB_USER:?set DB_USER in .env.prod}
+x-production-db-password: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+x-production-db-name: ${DB_NAME:?set DB_NAME in .env.prod}
+x-production-secret-key: ${SECRET_KEY:?set SECRET_KEY in .env.prod}
+x-production-cors-origins: ${CORS_ORIGINS:?set CORS_ORIGINS in .env.prod}
+x-production-cookie-secure: ${COOKIE_SECURE:?set COOKIE_SECURE=true in .env.prod}
+
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_USER: ${DB_USER:?set DB_USER in .env.prod}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+      POSTGRES_DB: ${DB_NAME:?set DB_NAME in .env.prod}
+
+  api:
+    ports: !reset []
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:?set DB_USER in .env.prod}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+      DB_NAME: ${DB_NAME:?set DB_NAME in .env.prod}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env.prod}
+      ALGORITHM: ${ALGORITHM:?set ALGORITHM in .env.prod}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:?set ACCESS_TOKEN_EXPIRE_MINUTES in .env.prod}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env.prod}
+      COOKIE_SECURE: "true"
+
+  scheduler:
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:?set DB_USER in .env.prod}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+      DB_NAME: ${DB_NAME:?set DB_NAME in .env.prod}
+
+  frontend:
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.prod}
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:

@@ -10,7 +10,6 @@ export function createBaseChart(
     const chart = createChart(container, {
         autoSize: true,
         layout: {
-            attributionLogo: false,
             textColor: "#cdd6f4",
             background: { color: "#181825" },
         },

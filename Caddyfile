@@ -1,0 +1,34 @@
+{$DOMAIN} {
+    root * /usr/share/caddy
+
+    header {
+        Strict-Transport-Security "max-age=86400"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        -Server
+    }
+
+    @oauth path /api/oauth/login* /api/oauth/register*
+    handle @oauth {
+        uri strip_prefix /api
+        reverse_proxy api:8000 {
+            flush_interval -1
+        }
+    }
+
+    @api path /api /api/*
+    handle @api {
+        uri strip_prefix /api
+        reverse_proxy api:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
+}

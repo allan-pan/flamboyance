@@ -1,4 +1,5 @@
 import asyncio
+import os
 from contextlib import asynccontextmanager
 
 from api import router
@@ -13,11 +14,24 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None
+)
 app.include_router(router)
+cors_origins = [
+    origin
+    for origin in (
+        configured_origin.strip()
+        for configured_origin in os.getenv("CORS_ORIGINS", "").split(",")
+    )
+    if origin and origin != "*"
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

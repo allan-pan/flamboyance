@@ -98,7 +98,24 @@ function PortfolioPage() {
     const [holdings, setHoldings] = useState<Holding[] | null>(null);
     const [holdingsError, setHoldingsError] = useState<string | null>(null);
     const [holdingsLoading, setHoldingsLoading] = useState(true);
-
+    
+    useEffect(() => {
+        async function loadAccount() {
+            try {
+                const response = await fetch(`${OAUTH}/me`);
+                if (response.status == 401) {
+                    navigate({ to: "/login" });
+                    return;
+                }
+                if (!response.ok) throw new Error(String(response.status));
+                setAccount(await response.json());
+            } catch {
+                setAccountError("account not found");
+            }
+        }
+        loadAccount();
+    }, [navigate]);
+    
     const loadHoldings = useCallback(async () => {
         setHoldingsLoading(true);
         setHoldingsError(null);
@@ -115,23 +132,6 @@ function PortfolioPage() {
         } finally {
             setHoldingsLoading(false);
         }
-    }, [navigate]);
-
-    useEffect(() => {
-        async function loadAccount() {
-            try {
-                const response = await fetch(`${OAUTH}/me`);
-                if (response.status == 401) {
-                    navigate({ to: "/login" });
-                    return;
-                }
-                if (!response.ok) throw new Error(String(response.status));
-                setAccount(await response.json());
-            } catch {
-                setAccountError("account not found");
-            }
-        }
-        loadAccount();
     }, [navigate]);
 
     useEffect(() => {

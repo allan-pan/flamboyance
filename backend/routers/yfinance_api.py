@@ -32,7 +32,7 @@ def parse_historical_data(historical_data):
         historical_data["time"] = historical_data["Date"].dt.strftime("%Y-%m-%d")
 
     historical_data.columns = historical_data.columns.str.lower()
-    historical_data.rename(columns={"volume": "value"}, inplace=True)
+    historical_data = historical_data.rename(columns={"volume": "value"})
 
     volume_data = historical_data[["time", "value"]]
     candle_data = historical_data[["time", "open", "high", "low", "close"]]
@@ -58,8 +58,10 @@ def fetch_intraday_data(symbol):
 def parse_intraday_data(intraday_data):
     intraday_data = intraday_data.reset_index()
     if "Datetime" in intraday_data.columns:
-        intraday_data["time"] = pd.to_datetime(intraday_data["Datetime"]).astype(
-            "int64"
+        intraday_data["time"] = (
+            pd.to_datetime(intraday_data["Datetime"], utc=True)
+            .dt.as_unit("s")
+            .astype("int64")
         )
     intraday_data.columns = intraday_data.columns.str.lower()
 
