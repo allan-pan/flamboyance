@@ -2,8 +2,9 @@ import asyncio
 import math
 import time
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -20,7 +21,7 @@ def fetch_historical_data(symbol):
         last_price = None
     current_price = {
         "price": last_price,
-        "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S"),
     }
 
     return [parse_historical_data(historical_data), current_price]
@@ -49,7 +50,7 @@ def fetch_intraday_data(symbol):
     intraday_data = ticker.history(period="1d", interval="1m", prepost=True)
     current_price = {
         "price": ticker.fast_info.last_price,
-        "time": datetime.now(UTC).strftime("%B %d at %H:%M:%S"),
+        "time": datetime.now(ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S"),
     }
 
     return [parse_intraday_data(intraday_data), current_price]
@@ -132,7 +133,7 @@ async def fetch_price(symbol):
         nonlocal current_price
         current_price = {
             k: (
-                datetime.fromtimestamp(message[k], UTC).strftime("%B %d at %H:%M:%S")
+                datetime.fromtimestamp(message[k], ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S")
                 if k == "time"
                 else message[k]
             )
