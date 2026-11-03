@@ -15,6 +15,7 @@ interface Chart {
     candleData: Candle[];
     volumeData: Volume[];
     onToggleChart: (target: "main" | "intraday") => void;
+    notice: string | null;
 }
 
 const formatNumber = (value: number): string =>
@@ -36,6 +37,7 @@ function MainChart({
     candleData,
     volumeData,
     onToggleChart,
+    notice,
 }: Chart) {
     const chartContainerRef = useRef<HTMLDivElement>(null);
     const statusRef = useRef<HTMLDivElement>(null);
@@ -218,6 +220,11 @@ function MainChart({
                 >
                     ⇄
                 </button>
+                {notice && (
+                    <span className="bg-ctp-surface0/80 font-sans text-ctp-red-500 text-nowrap font-extralight px-2 py-0.5 rounded-md">
+                        {notice}
+                    </span>
+                )}
             </ChartHeader>
             <div className="h-full" ref={chartContainerRef} />
         </div>

@@ -103,20 +103,21 @@ QUIET_SECONDS = 300
 _state_cache: dict[str, tuple[float, str]] = {}
 
 
-def market_state(symbol: str) -> str:
+def market_state(symbol: str) -> str | None:
     cached = _state_cache.get(symbol)
     if cached is not None and time.monotonic() - cached[0] < STATE_TTL_SECONDS:
         return cached[1]
     try:
         state = yf.Ticker(symbol).info.get("marketState") or "CLOSED"
     except Exception:
-        state = "CLOSED"
+        return None
     _state_cache[symbol] = (time.monotonic(), state)
     return state
 
 
 def is_live(symbol: str) -> bool:
-    return market_state(symbol) in LIVE_STATES
+    state = market_state(symbol)
+    return state is None or state in LIVE_STATES
 
 
 @asynccontextmanager
@@ -218,10 +219,8 @@ class CurrencyUnavailable(Exception):
 def listing_currency(symbol):
     try:
         currency = yf.Ticker(symbol).fast_info.currency
-    except Exception as error:
-        raise CurrencyUnavailable(
-            f"couldn't look up the currency for {symbol}: {error}"
-        )
+    except Exception:
+        raise CurrencyUnavailable("could not connect to yfinance")
     if not currency:
         raise CurrencyUnavailable(f"couldn't find the currency for {symbol}")
     return currency.upper()
@@ -241,8 +240,8 @@ def last_price(symbol: str) -> Decimal:
         return cached[1]
     try:
         price = yf.Ticker(symbol).fast_info.last_price
-    except Exception as error:
-        raise PriceUnavailable(f"yfinance error for {symbol}: {error}")
+    except Exception:
+        raise PriceUnavailable("could not connect to yfinance")
     if price is None or not math.isfinite(price):
         raise PriceUnavailable(f"no price for {symbol}")
     value = Decimal(str(price))

@@ -4,7 +4,7 @@ from collections.abc import AsyncIterable
 from typing import TypedDict
 
 from auth import router as auth_router
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 from routers import yfinance_api
@@ -14,15 +14,23 @@ router = APIRouter()
 router.include_router(auth_router)
 router.include_router(trade_router)
 
+UNAVAILABLE_MESSAGE = "could not connect to yfinance"
+
 
 @router.get("/quote/{symbol:path}")
-async def quote(symbol: str):
-    return yfinance_api.fetch_historical_data(symbol)
+def quote(symbol: str):
+    try:
+        return yfinance_api.fetch_historical_data(symbol)
+    except Exception:
+        raise HTTPException(status_code=503, detail=UNAVAILABLE_MESSAGE)
 
 
 @router.get("/quoteid/{symbol:path}")
-async def quoteid(symbol: str):
-    return yfinance_api.fetch_intraday_data(symbol)
+def quoteid(symbol: str):
+    try:
+        return yfinance_api.fetch_intraday_data(symbol)
+    except Exception:
+        raise HTTPException(status_code=503, detail=UNAVAILABLE_MESSAGE)
 
 
 class Price(BaseModel):
@@ -31,19 +39,30 @@ class Price(BaseModel):
 
 
 CLOSED = ServerSentEvent(event="closed", data="market closed")
+UNAVAILABLE = ServerSentEvent(event="closed", data=UNAVAILABLE_MESSAGE)
 
 
-async def market_is_live(symbol: str) -> bool:
-    return await asyncio.to_thread(yfinance_api.is_live, symbol)
+async def closed_event(symbol: str) -> ServerSentEvent | None:
+    state = await asyncio.to_thread(yfinance_api.market_state, symbol)
+    if state is None:
+        return UNAVAILABLE
+    if state not in yfinance_api.LIVE_STATES:
+        return CLOSED
+    return None
 
 
 @router.get("/price/{symbol:path}", response_class=EventSourceResponse)
 async def price(symbol: str) -> AsyncIterable[ServerSentEvent]:
-    if not await market_is_live(symbol):
-        yield CLOSED
+    closed = await closed_event(symbol)
+    if closed is not None:
+        yield closed
         return
-    async for item in yfinance_api.fetch_price(symbol):
-        yield ServerSentEvent(data=Price(**item))
+    try:
+        async for item in yfinance_api.fetch_price(symbol):
+            yield ServerSentEvent(data=Price(**item))
+    except Exception:
+        yield UNAVAILABLE
+        return
     yield CLOSED
 
 
@@ -57,22 +76,39 @@ class OHLCCandle(TypedDict):
 
 @router.get("/idcandles/{symbol:path}", response_class=EventSourceResponse)
 async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
-    if not await market_is_live(symbol):
-        yield CLOSED
+    closed = await closed_event(symbol)
+    if closed is not None:
+        yield closed
         return
 
     current_minute_key = (int(time.time()) // 60 + 1) * 60
     current_candle: OHLCCandle | None = None
 
-    async for message in yfinance_api.fetch_idcandle(symbol):
-        minute_key = (int(message["time"]) // 60) * 60
-        price = message["price"]
+    try:
+        async for message in yfinance_api.fetch_idcandle(symbol):
+            minute_key = (int(message["time"]) // 60) * 60
+            price = message["price"]
 
-        if minute_key < current_minute_key:
-            continue
+            if minute_key < current_minute_key:
+                continue
 
-        elif minute_key == current_minute_key:
-            if not current_candle:
+            elif minute_key == current_minute_key:
+                if not current_candle:
+                    current_candle = {
+                        "time": minute_key,
+                        "open": price,
+                        "high": price,
+                        "low": price,
+                        "close": price,
+                    }
+                else:
+                    current_candle["high"] = max(price, current_candle["high"])
+                    current_candle["low"] = min(price, current_candle["low"])
+                    current_candle["close"] = price
+            else:
+                if current_candle:
+                    yield ServerSentEvent(data=current_candle)
+                current_minute_key = minute_key
                 current_candle = {
                     "time": minute_key,
                     "open": price,
@@ -80,20 +116,8 @@ async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
                     "low": price,
                     "close": price,
                 }
-            else:
-                current_candle["high"] = max(price, current_candle["high"])
-                current_candle["low"] = min(price, current_candle["low"])
-                current_candle["close"] = price
-        else:
-            if current_candle:
-                yield ServerSentEvent(data=current_candle)
-            current_minute_key = minute_key
-            current_candle = {
-                "time": minute_key,
-                "open": price,
-                "high": price,
-                "low": price,
-                "close": price,
-            }
+    except Exception:
+        yield UNAVAILABLE
+        return
 
     yield CLOSED

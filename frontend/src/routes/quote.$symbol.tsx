@@ -17,6 +17,8 @@ function QuotePage() {
     const [priceData, setPriceData] = useState<Price>();
     const [newCandle, setNewCandle] = useState<Candle>();
     const [activeChart, setActiveChart] = useState("main");
+    const [quoteError, setQuoteError] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
 
     const updateCandle = (candle: Candle): void => {
         setNewCandle(candle);
@@ -28,7 +30,18 @@ function QuotePage() {
                 activeChart === "main"
                     ? `${BASE}/quote/${symbol}`
                     : `${BASE}/quoteid/${symbol}`;
-            const response = await fetch(endpoint);
+            let response: Response;
+            try {
+                response = await fetch(endpoint);
+            } catch {
+                setQuoteError(true);
+                return;
+            }
+            if (!response.ok) {
+                setQuoteError(true);
+                return;
+            }
+            setQuoteError(false);
             const quoteData = await response.json();
             if (activeChart === "main") {
                 const [[candle, volume], price] = quoteData;
@@ -46,12 +59,17 @@ function QuotePage() {
 
     useEffect(() => {
         const eventSource = new EventSource(`${BASE}/price/${symbol}`);
+        eventSource.onopen = () => setNotice(null);
+        eventSource.onerror = () => setNotice("could not connect to yfinance");
 
         eventSource.onmessage = (event) => {
             const price: Price = JSON.parse(event.data);
             setPriceData(price);
         };
-        eventSource.addEventListener("closed", () => eventSource.close());
+        eventSource.addEventListener("closed", (event) => {
+            setNotice((event as MessageEvent).data);
+            eventSource.close();
+        });
 
         return () => {
             eventSource.close();
@@ -60,12 +78,17 @@ function QuotePage() {
 
     useEffect(() => {
         const eventSource = new EventSource(`${BASE}/idcandles/${symbol}`);
+        eventSource.onopen = () => setNotice(null);
+        eventSource.onerror = () => setNotice("could not connect to yfinance");
 
         eventSource.onmessage = (event) => {
             const candle: Candle = JSON.parse(event.data);
             updateCandle(candle);
         };
-        eventSource.addEventListener("closed", () => eventSource.close());
+        eventSource.addEventListener("closed", (event) => {
+            setNotice((event as MessageEvent).data);
+            eventSource.close();
+        });
 
         return () => {
             eventSource.close();
@@ -74,7 +97,11 @@ function QuotePage() {
 
     return (
         <div className="text-ctp-text min-h-screen bg-ctp-base flex justify-center items-center ">
-            {candleData.length === 0 ? (
+            {quoteError ? (
+                <span className="text-ctp-red-500">
+                    could not connect to yfinance
+                </span>
+            ) : candleData.length === 0 ? (
                 "loading..."
             ) : activeChart === "main" ? (
                 <MainChart
@@ -83,6 +110,7 @@ function QuotePage() {
                     candleData={candleData}
                     volumeData={volumeData}
                     onToggleChart={() => setActiveChart("intraday")}
+                    notice={notice}
                 />
             ) : (
                 <IntradayChart
@@ -91,6 +119,7 @@ function QuotePage() {
                     candleData={candleData}
                     newCandleData={newCandle!}
                     onToggleChart={() => setActiveChart("main")}
+                    notice={notice}
                 />
             )}
         </div>

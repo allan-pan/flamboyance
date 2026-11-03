@@ -258,6 +258,9 @@ function PortfolioPage() {
     const unpriced = loadedHoldings
         .filter((holding) => holding.market_value_cad === null)
         .map((holding) => holding.symbol);
+    const priceUnavailable = loadedHoldings.some(
+        (holding) => holding.note === "could not connect to yfinance",
+    );
 
     const inputClass =
         "rounded-lg border border-ctp-surface1 bg-ctp-base px-2 py-2.5 text-xs text-ctp-text";
@@ -278,7 +281,7 @@ function PortfolioPage() {
             </Link>
             <div className="flex w-full max-w-7xl items-start gap-8">
                 <div className="space-y-8">
-                    <div className="w-[40vh] h-[40vh] shrink-0 rounded-2xl border border-ctp-surface0 bg-ctp-mantle p-6 shadow-xl text-ctp-text">
+                    <div className="w-[40vh] h-[40vh] shrink-0 relative rounded-2xl border border-ctp-surface0 bg-ctp-mantle p-6 shadow-xl text-ctp-text">
                         <h2 className="mb-4 text-lg font-semibold text-ctp-flamingo">
                             holdings
                         </h2>
@@ -286,9 +289,9 @@ function PortfolioPage() {
                             <p className="text-ctp-subtext1">loading…</p>
                         ) : holdingsError && holdings === null ? (
                             <p className="text-ctp-red-500">{holdingsError}</p>
-                        ) : pieData.length === 0 ? (
+                        ) : loadedHoldings.length === 0 ? (
                             <p className="text-ctp-subtext1">nothing held</p>
-                        ) : (
+                        ) : pieData.length === 0 ? null : (
                             <ResponsivePie
                                 data={pieData}
                                 colors={COLORS}
@@ -369,10 +372,24 @@ function PortfolioPage() {
                                 }}
                             />
                         )}
-                        {unpriced.length > 0 && (
-                            <p className="mt-3 text-xs text-ctp-subtext1">
-                                no price for {unpriced.join(", ")}
-                            </p>
+                        {unpriced.length > 0 &&
+                        priceUnavailable &&
+                        pieData.length === 0 ? (
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <p className="text-xs text-ctp-red-500">
+                                    could not connect to yfinance
+                                </p>
+                            </div>
+                        ) : (
+                            unpriced.length > 0 && (
+                                <p
+                                    className={`mt-3 text-xs ${priceUnavailable ? "text-center text-ctp-red-500" : "text-ctp-subtext1"}`}
+                                >
+                                    {priceUnavailable
+                                        ? "could not connect to yfinance"
+                                        : `no price for ${unpriced.join(", ")}`}
+                                </p>
+                            )
                         )}
                     </div>
                     <div className="px-8 pt-2 pb-6 rounded-2xl bg-ctp-mantle shadow-xl border border-ctp-surface0 ">
@@ -407,9 +424,11 @@ function PortfolioPage() {
                                                 {Number(h.shares).toFixed(4)}
                                             </td>
                                             <td className="text-right">
-                                                {Number(
-                                                    h.market_value_cad,
-                                                ).toFixed(2)}
+                                                {h.market_value_cad == null
+                                                    ? "—"
+                                                    : Number(
+                                                          h.market_value_cad,
+                                                      ).toFixed(2)}
                                             </td>
                                             <td
                                                 className={`text-right ${h.gain_cad == null ? "" : Number(h.gain_cad) > 0 ? "text-ctp-green-600" : "text-ctp-red-600"}`}
