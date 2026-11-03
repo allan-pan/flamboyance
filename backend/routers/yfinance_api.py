@@ -97,6 +97,28 @@ def parse_intraday_data(intraday_data):
     return candle_data.to_dict(orient="records")
 
 
+LIVE_STATES = {"PREPRE", "PRE", "REGULAR", "POST", "POSTPOST"}
+STATE_TTL_SECONDS = 60
+QUIET_SECONDS = 300
+_state_cache: dict[str, tuple[float, str]] = {}
+
+
+def market_state(symbol: str) -> str:
+    cached = _state_cache.get(symbol)
+    if cached is not None and time.monotonic() - cached[0] < STATE_TTL_SECONDS:
+        return cached[1]
+    try:
+        state = yf.Ticker(symbol).info.get("marketState") or "CLOSED"
+    except Exception:
+        state = "CLOSED"
+    _state_cache[symbol] = (time.monotonic(), state)
+    return state
+
+
+def is_live(symbol: str) -> bool:
+    return market_state(symbol) in LIVE_STATES
+
+
 @asynccontextmanager
 async def connect(symbol, on_message):
     def message_handler(trade_data):
@@ -142,13 +164,19 @@ async def fetch_price(symbol):
         }
 
     async with connect(symbol, on_message) as listener:
+        last_activity = time.monotonic()
         while True:
             if current_price is not None and current_price != last_price:
                 last_price = current_price
+                last_activity = time.monotonic()
                 yield current_price
             if listener.done():
                 listener.result()
                 return
+            if time.monotonic() - last_activity >= QUIET_SECONDS:
+                last_activity = time.monotonic()
+                if not await asyncio.to_thread(is_live, symbol):
+                    return
 
             await asyncio.sleep(1)
 
@@ -158,7 +186,6 @@ async def fetch_idcandle(symbol):
     current_price = None
 
     def on_message(message):
-        print(message)
         nonlocal current_price
         current_price = {
             k: (int(message[k]) if k == "time" else message[k])
@@ -167,13 +194,19 @@ async def fetch_idcandle(symbol):
         }
 
     async with connect(symbol, on_message) as listener:
+        last_activity = time.monotonic()
         while True:
             if current_price is not None and current_price != last_price:
                 last_price = current_price
+                last_activity = time.monotonic()
                 yield current_price
             if listener.done():
                 listener.result()
                 return
+            if time.monotonic() - last_activity >= QUIET_SECONDS:
+                last_activity = time.monotonic()
+                if not await asyncio.to_thread(is_live, symbol):
+                    return
 
             await asyncio.sleep(1)
 
@@ -194,7 +227,7 @@ def listing_currency(symbol):
     return currency.upper()
 
 
-PRICE_TTL_SECONDS = 600
+PRICE_TTL_SECONDS = 60
 _price_cache: dict[str, tuple[float, Decimal]] = {}
 
 

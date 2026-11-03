@@ -51,6 +51,7 @@ function QuotePage() {
             const price: Price = JSON.parse(event.data);
             setPriceData(price);
         };
+        eventSource.addEventListener("closed", () => eventSource.close());
 
         return () => {
             eventSource.close();
@@ -64,6 +65,7 @@ function QuotePage() {
             const candle: Candle = JSON.parse(event.data);
             updateCandle(candle);
         };
+        eventSource.addEventListener("closed", () => eventSource.close());
 
         return () => {
             eventSource.close();

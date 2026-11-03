@@ -1,10 +1,11 @@
+import asyncio
 import time
 from collections.abc import AsyncIterable
 from typing import TypedDict
 
 from auth import router as auth_router
 from fastapi import APIRouter
-from fastapi.sse import EventSourceResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 from routers import yfinance_api
 from trades import router as trade_router
@@ -29,10 +30,21 @@ class Price(BaseModel):
     price: float
 
 
+CLOSED = ServerSentEvent(event="closed", data="market closed")
+
+
+async def market_is_live(symbol: str) -> bool:
+    return await asyncio.to_thread(yfinance_api.is_live, symbol)
+
+
 @router.get("/price/{symbol:path}", response_class=EventSourceResponse)
-async def price(symbol: str) -> AsyncIterable[Price]:
+async def price(symbol: str) -> AsyncIterable[ServerSentEvent]:
+    if not await market_is_live(symbol):
+        yield CLOSED
+        return
     async for item in yfinance_api.fetch_price(symbol):
-        yield item
+        yield ServerSentEvent(data=Price(**item))
+    yield CLOSED
 
 
 class OHLCCandle(TypedDict):
@@ -44,7 +56,11 @@ class OHLCCandle(TypedDict):
 
 
 @router.get("/idcandles/{symbol:path}", response_class=EventSourceResponse)
-async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
+async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
+    if not await market_is_live(symbol):
+        yield CLOSED
+        return
+
     current_minute_key = (int(time.time()) // 60 + 1) * 60
     current_candle: OHLCCandle | None = None
 
@@ -70,7 +86,7 @@ async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
                 current_candle["close"] = price
         else:
             if current_candle:
-                yield current_candle
+                yield ServerSentEvent(data=current_candle)
             current_minute_key = minute_key
             current_candle = {
                 "time": minute_key,
@@ -79,3 +95,5 @@ async def idcandles(symbol: str) -> AsyncIterable[OHLCCandle]:
                 "low": price,
                 "close": price,
             }
+
+    yield CLOSED
