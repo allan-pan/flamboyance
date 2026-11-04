@@ -7,10 +7,13 @@ services:
       POSTGRES_USER: ${DB_USER:?set DB_USER in .env}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: ${DB_NAME:?set DB_NAME in .env}
+      APP_DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -19,8 +22,10 @@ services:
       start_period: 5s
     restart: unless-stopped
 
-  api:
-    build: ./backend
+  migrate:
+    image: flamboyance-backend:local
+    pull_policy: never
+    command: ["python", "-c", "from database import create_db_and_tables; create_db_and_tables()"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -30,26 +35,45 @@ services:
       DB_USER: ${DB_USER:?set DB_USER in .env}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       DB_NAME: ${DB_NAME:?set DB_NAME in .env}
+    restart: "no"
+
+  api:
+    build: ./backend
+    image: flamboyance-backend:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:?set DB_NAME in .env}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
       ALGORITHM: ${ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
 
   scheduler:
-    build: ./backend
+    image: flamboyance-backend:local
+    pull_policy: never
     command: ["python", "scheduler.py"]
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
-      DB_USER: ${DB_USER:?set DB_USER in .env}
-      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
       DB_NAME: ${DB_NAME:?set DB_NAME in .env}
     restart: unless-stopped
 
@@ -58,7 +82,7 @@ services:
     depends_on:
     - api
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     restart: unless-stopped
 
 volumes:

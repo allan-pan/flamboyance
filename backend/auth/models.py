@@ -30,11 +30,6 @@ class User(SQLModel, table=True):
     )
 
 
-class Token(SQLModel):
-    access_token: str
-    token_type: str
-
-
 class UserPublic(SQLModel):
     email: EmailStr
 
@@ -42,7 +37,3 @@ class UserPublic(SQLModel):
 class UserCreate(SQLModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-
-
-class UserInDB(UserPublic):
-    hashed_password: str

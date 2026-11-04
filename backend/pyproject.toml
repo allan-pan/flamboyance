@@ -1,0 +1,18 @@
+[project]
+name = "flamboyance-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "websockets",
+    "fastapi[standard]",
+    "psycopg2-binary",
+    "yfinance",
+    "pwdlib[argon2]",
+    "pyjwt",
+    "sqlmodel",
+    "tzdata",
+]
+
+[tool.uv]
+# This is an application, not an installable package.
+package = false

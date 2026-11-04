@@ -19,8 +19,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
-      DB_USER: ${DB_USER:?set DB_USER in .env.prod}
-      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+      DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env.prod}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env.prod}
       DB_NAME: ${DB_NAME:?set DB_NAME in .env.prod}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env.prod}
       ALGORITHM: ${ALGORITHM:?set ALGORITHM in .env.prod}
@@ -32,8 +32,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
-      DB_USER: ${DB_USER:?set DB_USER in .env.prod}
-      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+      DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env.prod}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env.prod}
       DB_NAME: ${DB_NAME:?set DB_NAME in .env.prod}
 
   frontend:

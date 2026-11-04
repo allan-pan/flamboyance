@@ -6,7 +6,6 @@ from uuid import UUID
 import jwt
 from database import SessionDep
 from fastapi import Cookie, Depends, HTTPException, Response, status
-from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlmodel import Session
@@ -28,8 +27,6 @@ COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
 password_hash = PasswordHash.recommended()
 
 DUMMY_HASH = password_hash.hash("timingdummypassword")
-
-oauth2 = OAuth2PasswordBearer(tokenUrl="oauth/token")
 
 
 def get_password_hash(password: str):
@@ -84,7 +81,6 @@ def get_current_user(
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="not authen",
-        headers={"WWW-AUTHENTICATE": "Bearer"},
     )
     if token is None:
         raise unauthorized
