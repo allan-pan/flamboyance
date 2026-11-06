@@ -7,7 +7,14 @@ import {
     type CandlestickData,
 } from "lightweight-charts";
 import type { Candle, Price } from "./types";
-import { createBaseChart, isOffChart, toolbarButtonClass } from "./chart";
+import {
+    chartFrameClass,
+    createBaseChart,
+    isOffChart,
+    noticeClass,
+    switchButtonClass,
+    toolbarButtonClass,
+} from "./chart";
 import { ChartHeader } from "./ChartHeader";
 
 interface Chart {
@@ -114,7 +121,7 @@ function IntradayChart({
     }, [symbol, newCandleData]);
 
     return (
-        <div className="relative border-[clamp(10px,2cqw,20px)] border-ctp-mantle rounded-xl w-[85vw] h-[85vh] outline-dotted outline-[clamp(2px,0.2cqw,3px)] outline-ctp-flamingo-600 @container">
+        <div className={chartFrameClass}>
             <ChartHeader
                 symbol={symbol}
                 priceRef={priceRef}
@@ -129,14 +136,14 @@ function IntradayChart({
                     MAX
                 </button>
                 <button
-                    className={toolbarButtonClass}
+                    className={switchButtonClass}
                     type="button"
                     onClick={() => onToggleChart("main")}
                 >
                     ⇄
                 </button>
                 {notice && (
-                    <span className="bg-ctp-surface0/80 font-sans text-ctp-red-500 text-nowrap font-extralight px-2 py-0.5 rounded-md">
+                    <span className={noticeClass}>
                         {notice}
                     </span>
                 )}

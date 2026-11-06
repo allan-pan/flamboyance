@@ -1,5 +1,14 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { CornerLink } from "./CornerLink";
+import {
+    errorTextClass,
+    fieldClass,
+    linkClass,
+    pageTitleClass,
+    panelClass,
+    primaryButtonClass,
+} from "./styles";
 
 interface AuthFormProps {
     heading: string;
@@ -25,19 +34,13 @@ export function AuthForm({
 
     return (
         <div className="flex flex-col max-w-sm mx-auto min-h-screen justify-center">
-            <Link
-                to="/"
-                className="absolute top-0 left-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900"
-            >
+            <CornerLink to="/" side="left">
                 ← home
-            </Link>
-            <div className="shadow-xl text-ctp-text bg-ctp-mantle outline outline-[clamp(1px,0.1cqw,2px)] outline-ctp-surface0 p-17 rounded-3xl">
+            </CornerLink>
+            <div className={`${panelClass} p-17 text-ctp-text`}>
                 <div className="flex items-baseline justify-between w-full">
-                    <h1 className="text-3xl font-bold ">{heading}</h1>
-                    <Link
-                        to={crossLinkTo}
-                        className="text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900 mb-4"
-                    >
+                    <h1 className={pageTitleClass}>{heading}</h1>
+                    <Link to={crossLinkTo} className={`${linkClass} mb-4`}>
                         {crossLinkLabel}
                     </Link>
                 </div>
@@ -49,7 +52,7 @@ export function AuthForm({
                     className="flex flex-col gap-2"
                 >
                     <input
-                        className="border rounded-lg p-2 px-3 w-full border-ctp-surface2 focus:border-ctp-flamingo-900 focus:outline-none text-sm font-light"
+                        className={fieldClass}
                         id="email"
                         type="text"
                         value={email}
@@ -60,7 +63,7 @@ export function AuthForm({
                         onChange={(e) => setEmail(e.target.value)}
                     />
                     <input
-                        className="border rounded-lg p-2 px-3 w-full border-ctp-surface2 focus:border-ctp-flamingo-900 focus:outline-none text-sm font-light"
+                        className={fieldClass}
                         id="password"
                         type="password"
                         value={password}
@@ -72,18 +75,14 @@ export function AuthForm({
                         onChange={(e) => setPassword(e.target.value)}
                     />
                     <button
-                        className="text-light text-ctp-crust bg-ctp-flamingo-500 hover:bg-ctp-flamingo-700 font-semibold py-2 rounded-lg"
+                        className={`${primaryButtonClass} py-2`}
                         type="submit"
                         disabled={busy}
                     >
                         {buttonLabel}
                     </button>
                 </form>
-                {error && (
-                    <p className="text-sm font-thin text-ctp-flamingo-600">
-                        {error}
-                    </p>
-                )}
+                {error && <p className={`text-sm ${errorTextClass}`}>{error}</p>}
             </div>
         </div>
     );

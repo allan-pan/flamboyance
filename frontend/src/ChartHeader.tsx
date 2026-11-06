@@ -1,4 +1,5 @@
 import type { Ref, ReactNode } from "react";
+import { badgeBaseClass } from "./styles";
 
 interface ChartHeaderProps {
     symbol: string;
@@ -28,7 +29,7 @@ export function ChartHeader({
                 ></div>
             </div>
             <div
-                className="bg-ctp-surface0/80 font-sans text-ctp-flamingo-300 text-nowrap font-extralight px-2 py-0.5 rounded-md"
+                className={`${badgeBaseClass} text-nowrap tabular-nums text-ctp-flamingo-300`}
                 ref={statusRef}
             ></div>
             <div className="flex gap-1.5">{children}</div>

@@ -4,6 +4,7 @@ import MainChart from "../mainChart";
 import IntradayChart from "../intradayChart";
 import type { Candle, Volume, Price } from "../types";
 import { BASE } from "../endpoints";
+import { CornerLink } from "../CornerLink";
 
 export const Route = createFileRoute("/quote/$symbol")({
     component: QuotePage,
@@ -97,6 +98,9 @@ function QuotePage() {
 
     return (
         <div className="text-ctp-text min-h-screen bg-ctp-base flex justify-center items-center ">
+            <CornerLink to="/" side="left">
+                ← home
+            </CornerLink>
             {quoteError ? (
                 <span className="text-ctp-red-500">
                     could not connect to yfinance

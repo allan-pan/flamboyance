@@ -1,7 +1,15 @@
 import { createChart, type IChartApi, type Time } from "lightweight-charts";
+import { badgeBaseClass } from "./styles";
 
-export const toolbarButtonClass =
-    "bg-ctp-surface0/80 text-[0.8em] font-sans text-ctp-flamingo-300 font-extralight px-2 py-0.5 rounded-md";
+export const toolbarButtonClass = `${badgeBaseClass} text-[0.8em] text-ctp-flamingo-300`;
+
+export const switchButtonClass =
+    "rounded-md px-2 py-0.5 font-sans font-extralight text-[0.8em] bg-ctp-flamingo-500 text-ctp-crust hover:bg-ctp-flamingo-700";
+
+export const noticeClass = `${badgeBaseClass} text-nowrap text-ctp-red-500`;
+
+export const chartFrameClass =
+    "relative border-[clamp(10px,2cqw,20px)] border-ctp-mantle rounded-xl w-[85vw] h-[85vh] outline-dotted outline-[clamp(2px,0.2cqw,3px)] outline-ctp-flamingo-600 @container";
 
 export function createBaseChart(
     container: HTMLDivElement,

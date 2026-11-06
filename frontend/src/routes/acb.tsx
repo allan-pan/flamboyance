@@ -1,6 +1,15 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { TRADES } from "../endpoints";
+import { CornerLink } from "../CornerLink";
+import {
+    errorTextClass,
+    gainTextClass,
+    inputBaseClass,
+    pageTitleClass,
+    scrollAreaClass,
+    tableClass,
+} from "../styles";
 
 export const Route = createFileRoute("/acb")({
     component: AcbPage,
@@ -16,6 +25,8 @@ interface Sale {
     commission: string;
     gain: string;
 }
+
+const totalCellClass = "shadow-[0_-1px_0_0_var(--color-ctp-flamingo-400)]";
 
 function show(value: string | null, digits: number): string {
     return value === null ? "—" : Number(value).toFixed(digits);
@@ -86,21 +97,16 @@ function AcbPage() {
 
     return (
         <div className="flex min-h-screen flex-col items-center px-4 py-25 text-ctp-text">
-            <Link
-                to="/me"
-                className="absolute top-0 left-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900"
-            >
+            <CornerLink to="/me" side="left">
                 ← portfolio
-            </Link>
+            </CornerLink>
             <div className="w-full max-w-4xl space-y-6">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-2xl font-bold text-ctp-flamingo">
-                        acb
-                    </h1>
+                    <h1 className={pageTitleClass}>acb</h1>
                     <select
                         value={year ?? ""}
                         onChange={(e) => setYear(Number(e.target.value))}
-                        className="text-sm rounded-lg border border-ctp-surface1 bg-ctp-base px-2 py-1 text-ctp-text"
+                        className={`${inputBaseClass} px-2 py-1`}
                     >
                         {years.map((y) => (
                             <option key={y} value={y}>
@@ -110,19 +116,15 @@ function AcbPage() {
                     </select>
                 </header>
 
-                {error && <p className="text-red-500">{error}</p>}
+                {error && <p className={errorTextClass}>{error}</p>}
 
                 {error ? null : sales === null ? (
-                    <p className="text-ctp-text justify-center items-center">
-                        loading..
-                    </p>
+                    <p className="text-ctp-text">loading..</p>
                 ) : sales.length === 0 ? (
-                    <p className="text-ctp-text justify-center items-center">
-                        no sales in {year}
-                    </p>
+                    <p className="text-ctp-text">no sales in {year}</p>
                 ) : (
-                    <div className="max-h-[70vh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        <table className="w-full text-left text-sm">
+                    <div className={`max-h-[70vh] ${scrollAreaClass}`}>
+                        <table className={tableClass}>
                             <thead className="sticky top-0 z-10 bg-ctp-base">
                                 <tr className="border-b border-ctp-surface1">
                                     <th className="py-2">date</th>
@@ -158,9 +160,7 @@ function AcbPage() {
                                         <td className="text-right">
                                             {show(sale.commission, 2)}
                                         </td>
-                                        <td
-                                            className={`text-right ${Number(sale.gain) < 0 ? "text-ctp-red-300" : "text-ctp-green-300"}`}
-                                        >
+                                        <td className={`text-right ${gainTextClass(Number(sale.gain))}`}>
                                             {show(sale.gain, 2)}
                                         </td>
                                     </tr>
@@ -170,21 +170,17 @@ function AcbPage() {
                                 <tr className="text-right">
                                     <td></td>
                                     <td></td>
-                                    <td className="shadow-[0_-1px_0_0_var(--color-ctp-flamingo-400)]">
-                                        totals
-                                    </td>
-                                    <td className="shadow-[0_-1px_0_0_var(--color-ctp-flamingo-400)]">
+                                    <td className={totalCellClass}>totals</td>
+                                    <td className={totalCellClass}>
                                         {dollars(totals.proceeds)}
                                     </td>
-                                    <td className="shadow-[0_-1px_0_0_var(--color-ctp-flamingo-400)]">
+                                    <td className={totalCellClass}>
                                         {dollars(totals.acb)}
                                     </td>
-                                    <td className="shadow-[0_-1px_0_0_var(--color-ctp-flamingo-400)]">
+                                    <td className={totalCellClass}>
                                         {dollars(totals.commission)}
                                     </td>
-                                    <td
-                                        className={`shadow-[0_-1px_0_0_var(--color-ctp-flamingo-400)] ${totals.gain < 0 ? "text-ctp-red-300" : "text-ctp-green-300"}`}
-                                    >
+                                    <td className={`${totalCellClass} ${gainTextClass(totals.gain)}`}>
                                         {dollars(totals.gain)}
                                     </td>
                                 </tr>

@@ -1,8 +1,20 @@
-import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useCallback } from "react";
 import { ResponsivePie } from "@nivo/pie";
 import { animated } from "@react-spring/web";
 import { OAUTH, TRADES } from "../endpoints";
+import { CornerLink } from "../CornerLink";
+import {
+    errorTextClass,
+    fieldClass,
+    gainTextClass,
+    pageTitleClass,
+    panelClass,
+    primaryButtonClass,
+    scrollAreaClass,
+    sectionTitleClass,
+    tableClass,
+} from "../styles";
 
 export const Route = createFileRoute("/me")({
     component: PortfolioPage,
@@ -61,15 +73,15 @@ function AccountCard({
     busy: boolean;
 }) {
     return (
-        <div className="w-full p-6 rounded-2xl bg-ctp-mantle shadow-xl border border-ctp-surface0 flex flex-col items-center text-center space-y-4">
-            <h1 className="text-2xl font-bold text-ctp-flamingo">portfolio</h1>
+        <div className={`${panelClass} w-full p-6 flex flex-col items-center text-center space-y-4`}>
+            <h1 className={pageTitleClass}>portfolio</h1>
             <p className="text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1.5 rounded-full border border-ctp-surface1">
                 {email}
             </p>
             <button
                 onClick={onLogout}
                 disabled={busy}
-                className="text-light text-ctp-crust bg-ctp-flamingo-500 hover:bg-ctp-flamingo-700 w-full font-semibold py-2 rounded-lg disabled:opacity-50"
+                className={`${primaryButtonClass} w-full py-2`}
             >
                 log out
             </button>
@@ -262,33 +274,24 @@ function PortfolioPage() {
         (holding) => holding.note === "could not connect to yfinance",
     );
 
-    const inputClass =
-        "rounded-lg border border-ctp-surface1 bg-ctp-base px-2 py-2.5 text-xs text-ctp-text";
-
     return (
         <div className="flex min-h-screen flex-col items-center px-4 pt-30 text-ctp-text">
-            <Link
-                to="/acb"
-                className="absolute top-0 right-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900"
-            >
+            <CornerLink to="/acb" side="right">
                 acb →
-            </Link>
-            <Link
-                to="/"
-                className="absolute top-0 left-0 p-5 text-md font-thin text-ctp-flamingo-600 hover:text-ctp-flamingo-900"
-            >
+            </CornerLink>
+            <CornerLink to="/" side="left">
                 ← home
-            </Link>
-            <div className="flex w-full max-w-7xl items-start gap-8">
-                <div className="space-y-8">
-                    <div className="w-[40vh] h-[40vh] shrink-0 relative rounded-2xl border border-ctp-surface0 bg-ctp-mantle p-6 shadow-xl text-ctp-text">
-                        <h2 className="mb-4 text-lg font-semibold text-ctp-flamingo">
+            </CornerLink>
+            <div className="flex w-full max-w-7xl items-stretch gap-8">
+                <div className="flex flex-col gap-8">
+                    <div className={`${panelClass} w-[40vh] h-[40vh] shrink-0 relative p-6`}>
+                        <h2 className={`mb-4 ${sectionTitleClass}`}>
                             holdings
                         </h2>
                         {holdingsLoading && holdings === null ? (
                             <p className="text-ctp-subtext1">loading…</p>
                         ) : holdingsError && holdings === null ? (
-                            <p className="text-ctp-red-500">{holdingsError}</p>
+                            <p className={errorTextClass}>{holdingsError}</p>
                         ) : loadedHoldings.length === 0 ? (
                             <p className="text-ctp-subtext1">nothing held</p>
                         ) : pieData.length === 0 ? null : (
@@ -392,17 +395,17 @@ function PortfolioPage() {
                             )
                         )}
                     </div>
-                    <div className="px-8 pt-2 pb-6 rounded-2xl bg-ctp-mantle shadow-xl border border-ctp-surface0 ">
-                        <h2 className="text-lg font-semibold text-ctp-flamingo pt-4">
+                    <div className={`${panelClass} flex grow basis-0 min-h-0 flex-col px-8 pt-2 pb-6`}>
+                        <h2 className={`${sectionTitleClass} pt-4`}>
                             performance
                         </h2>
                         {holdingsError && holdings !== null && (
-                            <p className="mb-2 text-xs text-red-500">
+                            <p className={`mb-2 text-xs ${errorTextClass}`}>
                                 {holdingsError}; showing previous data
                             </p>
                         )}
-                        <div className="max-h-130 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            <table className="w-full text-left text-sm">
+                        <div className={`min-h-0 flex-1 ${scrollAreaClass}`}>
+                            <table className={tableClass}>
                                 <thead className="sticky top-0 bg-ctp-mantle">
                                     <tr className="border-b border-ctp-surface1">
                                         <th className="py-2">symbol</th>
@@ -431,7 +434,7 @@ function PortfolioPage() {
                                                       ).toFixed(2)}
                                             </td>
                                             <td
-                                                className={`text-right ${h.gain_cad == null ? "" : Number(h.gain_cad) > 0 ? "text-ctp-green-600" : "text-ctp-red-600"}`}
+                                                className={`text-right ${h.gain_cad == null ? "" : gainTextClass(Number(h.gain_cad))}`}
                                             >
                                                 {h.gain_cad == null
                                                     ? ""
@@ -454,9 +457,9 @@ function PortfolioPage() {
                         onLogout={logout}
                         busy={loggingOut}
                     />
-                    <div className="p-6 rounded-2xl bg-ctp-mantle shadow-xl border border-ctp-surface0">
+                    <div className={`${panelClass} p-6`}>
                         <section className="space-y-3">
-                            <h2 className="text-lg font-semibold text-ctp-flamingo">
+                            <h2 className={sectionTitleClass}>
                                 add a trade
                             </h2>
                             <form
@@ -468,7 +471,7 @@ function PortfolioPage() {
                                     value={symbol}
                                     onChange={(e) => setSymbol(e.target.value)}
                                     required
-                                    className={inputClass}
+                                    className={fieldClass}
                                 />
                                 <select
                                     value={trade}
@@ -477,7 +480,7 @@ function PortfolioPage() {
                                             e.target.value as "buy" | "sell",
                                         )
                                     }
-                                    className={inputClass}
+                                    className={fieldClass}
                                 >
                                     <option value="buy">buy</option>
                                     <option value="sell">sell</option>
@@ -490,7 +493,7 @@ function PortfolioPage() {
                                         setQuantity(e.target.value)
                                     }
                                     required
-                                    className={inputClass}
+                                    className={fieldClass}
                                 />
                                 <input
                                     placeholder="price"
@@ -498,7 +501,7 @@ function PortfolioPage() {
                                     value={price}
                                     onChange={(e) => setPrice(e.target.value)}
                                     required
-                                    className={inputClass}
+                                    className={fieldClass}
                                 />
                                 <input
                                     placeholder="commission"
@@ -508,7 +511,7 @@ function PortfolioPage() {
                                         setCommission(e.target.value)
                                     }
                                     required
-                                    className={inputClass}
+                                    className={fieldClass}
                                 />
                                 <input
                                     type="date"
@@ -522,26 +525,26 @@ function PortfolioPage() {
                                     }
                                     max={today()}
                                     required
-                                    className={inputClass}
+                                    className={fieldClass}
                                 />
                                 <button
                                     type="submit"
                                     disabled={submitting}
-                                    className="text-light text-ctp-crust bg-ctp-flamingo-500 hover:bg-ctp-flamingo-700 col-span-2 rounded-lg py-2 font-semibold disabled:opacity-50"
+                                    className={`${primaryButtonClass} col-span-2 py-2`}
                                 >
                                     {submitting ? "adding…" : "add trade"}
                                 </button>
                             </form>
                             {tradeError && (
-                                <p className="text-red-500">{tradeError}</p>
+                                <p className={errorTextClass}>{tradeError}</p>
                             )}
                         </section>
                         <section>
-                            <h2 className="text-lg font-semibold text-ctp-flamingo pt-4">
+                            <h2 className={`${sectionTitleClass} pt-4`}>
                                 trades
                             </h2>
                             {tradesLoadError && trades === null ? (
-                                <p className="text-red-500">
+                                <p className={errorTextClass}>
                                     {tradesLoadError}
                                 </p>
                             ) : trades === null ? (
@@ -551,8 +554,8 @@ function PortfolioPage() {
                                     no trades yet
                                 </p>
                             ) : null}
-                            <div className="max-h-130 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                                <table className="w-full text-left text-sm">
+                            <div className={`max-h-130 ${scrollAreaClass}`}>
+                                <table className={tableClass}>
                                     <thead className="sticky top-0 bg-ctp-mantle">
                                         <tr className="border-b border-ctp-surface1">
                                             <th className="py-2">date</th>
@@ -586,8 +589,8 @@ function PortfolioPage() {
                                                 <td
                                                     className={
                                                         t.trade === "buy"
-                                                            ? "text-ctp-green-600"
-                                                            : "text-ctp-red-600"
+                                                            ? "text-ctp-green-300"
+                                                            : "text-ctp-red-300"
                                                     }
                                                 >
                                                     {t.trade}
