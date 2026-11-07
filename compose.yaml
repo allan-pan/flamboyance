@@ -25,7 +25,7 @@ services:
   migrate:
     image: flamboyance-backend:local
     pull_policy: never
-    command: ["python", "-c", "from database import create_db_and_tables; create_db_and_tables()"]
+    command: ["python", "-c", "import trades; from database import create_db_and_tables; create_db_and_tables()"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,6 +35,7 @@ services:
       DB_USER: ${DB_USER:?set DB_USER in .env}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       DB_NAME: ${DB_NAME:?set DB_NAME in .env}
+      SECRET_KEY: migrate-placeholder
     restart: "no"
 
   api:

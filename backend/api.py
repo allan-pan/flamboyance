@@ -38,8 +38,8 @@ class Price(BaseModel):
     price: float
 
 
-CLOSED = ServerSentEvent(event="closed", data="market closed")
-UNAVAILABLE = ServerSentEvent(event="closed", data=UNAVAILABLE_MESSAGE)
+CLOSED = ServerSentEvent(event="closed", raw_data="market closed")
+UNAVAILABLE = ServerSentEvent(event="closed", raw_data=UNAVAILABLE_MESSAGE)
 
 
 async def closed_event(symbol: str) -> ServerSentEvent | None:

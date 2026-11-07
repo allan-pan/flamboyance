@@ -48,6 +48,17 @@ interface Holding {
     weight_pct: string | null;
 }
 
+interface Split {
+    id: string;
+    symbol: string;
+    numerator: number;
+    denominator: number;
+    ex_date: string;
+    created_at: string;
+}
+
+type Row = ({ kind: "trade" } & Trade) | ({ kind: "split" } & Split);
+
 const COLORS = [
     "#cba6f7",
     "#89b4fa",
@@ -73,7 +84,7 @@ function AccountCard({
     busy: boolean;
 }) {
     return (
-        <div className={`${panelClass} w-full p-6 flex flex-col items-center text-center space-y-4`}>
+        <div className={`${panelClass} shrink-0 w-full p-6 flex flex-col items-center text-center space-y-4`}>
             <h1 className={pageTitleClass}>portfolio</h1>
             <p className="text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1.5 rounded-full border border-ctp-surface1">
                 {email}
@@ -110,6 +121,12 @@ function PortfolioPage() {
     const [holdings, setHoldings] = useState<Holding[] | null>(null);
     const [holdingsError, setHoldingsError] = useState<string | null>(null);
     const [holdingsLoading, setHoldingsLoading] = useState(true);
+
+    const [splits, setSplits] = useState<Split[] | null>(null);
+    const [mode, setMode] = useState<"trade" | "split">("trade");
+    const [numerator, setNumerator] = useState("");
+    const [denominator, setDenominator] = useState("");
+    const [exDate, setExDate] = useState(today());
     
     useEffect(() => {
         async function loadAccount() {
@@ -150,13 +167,18 @@ function PortfolioPage() {
         async function loadTrades() {
             setTradesLoadError(null);
             try {
-                const response = await fetch(TRADES);
-                if (response.status === 401) {
+                const [tradesRes, splitsRes] = await Promise.all([
+                    fetch(TRADES),
+                    fetch(`${TRADES}/splits`),
+                ]);
+                if (tradesRes.status === 401 || splitsRes.status === 401) {
                     navigate({ to: "/login" });
                     return;
                 }
-                if (!response.ok) throw new Error(String(response.status));
-                setTrades(await response.json());
+                if (!tradesRes.ok) throw new Error(String(tradesRes.status));
+                if (!splitsRes.ok) throw new Error(String(splitsRes.status));
+                setTrades(await tradesRes.json());
+                setSplits(await splitsRes.json());
             } catch {
                 setTradesLoadError("trades not loaded");
             }
@@ -246,6 +268,73 @@ function PortfolioPage() {
         }
     }
 
+    async function handleAddSplit(e: React.SubmitEvent<HTMLFormElement>) {
+        e.preventDefault();
+        setTradeError(null);
+        setSubmitting(true);
+        try {
+            const res = await fetch(`${TRADES}/splits`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    symbol,
+                    numerator: Number(numerator),
+                    denominator: Number(denominator),
+                    ex_date: exDate,
+                }),
+            });
+            if (res.status === 401) {
+                navigate({ to: "/login" });
+                return;
+            }
+            if (!res.ok) {
+                const body = await res.json();
+                setTradeError(
+                    typeof body.detail === "string" ? body.detail : "split error",
+                );
+                return;
+            }
+            const created: Split = await res.json();
+            setSplits((previous) => [created, ...(previous ?? [])]);
+            loadHoldings();
+            setNumerator("");
+            setDenominator("");
+            setExDate(today());
+        } catch {
+            setTradeError("server error");
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
+    async function handleDeleteSplit(splitId: string) {
+        setTradeError(null);
+        try {
+            const res = await fetch(`${TRADES}/splits/${splitId}`, {
+                method: "DELETE",
+            });
+            if (res.status === 401) {
+                navigate({ to: "/login" });
+                return;
+            }
+            if (!res.ok) {
+                const body = await res.json();
+                setTradeError(
+                    typeof body.detail === "string"
+                        ? body.detail
+                        : "could not delete the split",
+                );
+                return;
+            }
+            setSplits((previous) =>
+                (previous ?? []).filter((split) => split.id !== splitId),
+            );
+            loadHoldings();
+        } catch {
+            setTradeError("server error");
+        }
+    }
+
     async function logout() {
         setLoggingOut(true);
         await fetch(`${OAUTH}/logout`, { method: "POST" });
@@ -274,6 +363,17 @@ function PortfolioPage() {
         (holding) => holding.note === "could not connect to yfinance",
     );
 
+    const dateOf = (row: Row) =>
+        row.kind === "trade" ? row.trade_date : row.ex_date;
+    const tableRows: Row[] = [
+        ...(trades ?? []).map((t): Row => ({ kind: "trade", ...t })),
+        ...(splits ?? []).map((s): Row => ({ kind: "split", ...s })),
+    ].sort(
+        (a, b) =>
+            dateOf(b).localeCompare(dateOf(a)) ||
+            b.created_at.localeCompare(a.created_at),
+    );
+
     return (
         <div className="flex min-h-screen flex-col items-center px-4 pt-30 text-ctp-text">
             <CornerLink to="/acb" side="right">
@@ -282,8 +382,8 @@ function PortfolioPage() {
             <CornerLink to="/" side="left">
                 ← home
             </CornerLink>
-            <div className="flex w-full max-w-7xl items-stretch gap-8">
-                <div className="flex flex-col gap-8">
+            <div className="flex w-full max-w-7xl items-start gap-8">
+                <div className="flex max-h-[80vh] min-h-0 flex-col gap-8">
                     <div className={`${panelClass} w-[40vh] h-[40vh] shrink-0 relative p-6`}>
                         <h2 className={`mb-4 ${sectionTitleClass}`}>
                             holdings
@@ -395,7 +495,7 @@ function PortfolioPage() {
                             )
                         )}
                     </div>
-                    <div className={`${panelClass} flex grow basis-0 min-h-0 flex-col px-8 pt-2 pb-6`}>
+                    <div className={`${panelClass} flex min-h-0 flex-col px-8 pt-2 pb-6`}>
                         <h2 className={`${sectionTitleClass} pt-4`}>
                             performance
                         </h2>
@@ -404,7 +504,7 @@ function PortfolioPage() {
                                 {holdingsError}; showing previous data
                             </p>
                         )}
-                        <div className={`min-h-0 flex-1 ${scrollAreaClass}`}>
+                        <div className={`min-h-0 ${scrollAreaClass}`}>
                             <table className={tableClass}>
                                 <thead className="sticky top-0 bg-ctp-mantle">
                                     <tr className="border-b border-ctp-surface1">
@@ -451,17 +551,30 @@ function PortfolioPage() {
                         </div>
                     </div>
                 </div>
-                <div className="w-full space-y-8">
+                <div className="flex max-h-[80vh] min-h-0 w-full flex-col gap-8">
                     <AccountCard
                         email={account.email}
                         onLogout={logout}
                         busy={loggingOut}
                     />
-                    <div className={`${panelClass} p-6`}>
+                    <div className={`${panelClass} flex min-h-0 flex-col p-6`}>
                         <section className="space-y-3">
-                            <h2 className={sectionTitleClass}>
-                                add a trade
-                            </h2>
+                            <div className="flex items-center justify-between">
+                                <h2 className={sectionTitleClass}>
+                                    {mode === "trade" ? "add a trade" : "add a split"}
+                                </h2>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setMode(mode === "trade" ? "split" : "trade");
+                                        setTradeError(null);
+                                    }}
+                                    className="rounded-lg border border-ctp-surface1 bg-ctp-base px-3 py-1 text-xs font-semibold text-ctp-flamingo hover:border-ctp-flamingo-900 hover:text-ctp-flamingo-700"
+                                >
+                                    {mode === "trade" ? "split" : "trade"}
+                                </button>
+                            </div>
+                            {mode === "trade" ? (
                             <form
                                 onSubmit={handleAddTrade}
                                 className="grid grid-cols-2 gap-3"
@@ -535,11 +648,67 @@ function PortfolioPage() {
                                     {submitting ? "adding…" : "add trade"}
                                 </button>
                             </form>
+                            ) : (
+                            <form
+                                onSubmit={handleAddSplit}
+                                className="grid grid-cols-2 gap-3"
+                            >
+                                <input
+                                    placeholder="symbol"
+                                    value={symbol}
+                                    onChange={(e) => setSymbol(e.target.value)}
+                                    required
+                                    className={fieldClass}
+                                />
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        placeholder="new"
+                                        inputMode="numeric"
+                                        value={numerator}
+                                        onChange={(e) =>
+                                            setNumerator(e.target.value)
+                                        }
+                                        required
+                                        className={`${fieldClass} min-w-0 flex-1`}
+                                    />
+                                    <span className="text-ctp-subtext1">:</span>
+                                    <input
+                                        placeholder="old"
+                                        inputMode="numeric"
+                                        value={denominator}
+                                        onChange={(e) =>
+                                            setDenominator(e.target.value)
+                                        }
+                                        required
+                                        className={`${fieldClass} min-w-0 flex-1`}
+                                    />
+                                </div>
+                                <input
+                                    type="date"
+                                    value={exDate}
+                                    lang="en-GB"
+                                    onChange={(e) => setExDate(e.target.value)}
+                                    onClick={(e) =>
+                                        e.currentTarget.showPicker?.()
+                                    }
+                                    max={today()}
+                                    required
+                                    className={fieldClass}
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className={`${primaryButtonClass} col-span-2 py-2`}
+                                >
+                                    {submitting ? "adding…" : "add split"}
+                                </button>
+                            </form>
+                            )}
                             {tradeError && (
                                 <p className={errorTextClass}>{tradeError}</p>
                             )}
                         </section>
-                        <section>
+                        <section className="flex min-h-0 flex-col">
                             <h2 className={`${sectionTitleClass} pt-4`}>
                                 trades
                             </h2>
@@ -549,12 +718,12 @@ function PortfolioPage() {
                                 </p>
                             ) : trades === null ? (
                                 <p className="text-ctp-subtext1">loading…</p>
-                            ) : trades.length === 0 ? (
+                            ) : tableRows.length === 0 ? (
                                 <p className="text-ctp-subtext1">
                                     no trades yet
                                 </p>
                             ) : null}
-                            <div className={`max-h-130 ${scrollAreaClass}`}>
+                            <div className={`min-h-0 ${scrollAreaClass}`}>
                                 <table className={tableClass}>
                                     <thead className="sticky top-0 bg-ctp-mantle">
                                         <tr className="border-b border-ctp-surface1">
@@ -577,9 +746,43 @@ function PortfolioPage() {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {(trades ?? []).map((t) => (
+                                        {tableRows.map((row) => {
+                                            if (row.kind === "split") {
+                                                return (
+                                                    <tr
+                                                        key={`split-${row.id}`}
+                                                        className="border-b border-ctp-surface0 last:border-b-0"
+                                                    >
+                                                        <td className="py-2">
+                                                            {row.ex_date}
+                                                        </td>
+                                                        <td>{row.symbol}</td>
+                                                        <td className="text-ctp-mauve-300">
+                                                            split
+                                                        </td>
+                                                        <td className="text-right">
+                                                            {`${row.numerator}:${row.denominator}`}
+                                                        </td>
+                                                        <td className="text-right">—</td>
+                                                        <td className="text-right">—</td>
+                                                        <td className="text-right">—</td>
+                                                        <td className="text-right">
+                                                            <button
+                                                                onClick={() =>
+                                                                    handleDeleteSplit(row.id)
+                                                                }
+                                                                className="pl-2 text-sm text-ctp-red-500 hover:text-ctp-red-700"
+                                                            >
+                                                                ×
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            }
+                                            const t = row;
+                                            return (
                                             <tr
-                                                key={t.id}
+                                                key={`trade-${t.id}`}
                                                 className="border-b border-ctp-surface0 last:border-b-0 \"
                                             >
                                                 <td className="py-2">
@@ -624,7 +827,8 @@ function PortfolioPage() {
                                                     </button>
                                                 </td>
                                             </tr>
-                                        ))}
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>
