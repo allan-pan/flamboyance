@@ -2,7 +2,7 @@ import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useCallback } from "react";
 import { ResponsivePie } from "@nivo/pie";
 import { animated } from "@react-spring/web";
-import { getJson, redirectIfUnauthorized } from "../api";
+import { getJson, redirectIfUnauthorized, apiFetch } from "../api";
 import { OAUTH, TRADES } from "../endpoints";
 import { CornerLink } from "../CornerLink";
 import {
@@ -142,7 +142,7 @@ function PortfolioPage() {
         setHoldingsLoading(true);
         setHoldingsError(null);
         try {
-            const res = await fetch(`${TRADES}/holdings`);
+            const res = await apiFetch(`${TRADES}/holdings`);
             if (redirectIfUnauthorized(navigate, res)) return;
             if (!res.ok) throw new Error(String(res.status));
             setHoldings(await res.json());
@@ -158,8 +158,8 @@ function PortfolioPage() {
             setTradesLoadError(null);
             try {
                 const [tradesRes, splitsRes] = await Promise.all([
-                    fetch(TRADES),
-                    fetch(`${TRADES}/splits`),
+                    apiFetch(TRADES),
+                    apiFetch(`${TRADES}/splits`),
                 ]);
                 if (redirectIfUnauthorized(navigate, tradesRes, splitsRes)) return;
                 if (!tradesRes.ok) throw new Error(String(tradesRes.status));
@@ -182,7 +182,7 @@ function PortfolioPage() {
         setTradeError(null);
         setSubmitting(true);
         try {
-            const res = await fetch(TRADES, {
+            const res = await apiFetch(TRADES, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -222,7 +222,7 @@ function PortfolioPage() {
     async function handleDeleteTrade(tradeId: string) {
         setTradeError(null);
         try {
-            const res = await fetch(`${TRADES}/${tradeId}`, {
+            const res = await apiFetch(`${TRADES}/${tradeId}`, {
                 method: "DELETE",
             });
             if (redirectIfUnauthorized(navigate, res)) return;
@@ -246,7 +246,7 @@ function PortfolioPage() {
         setTradeError(null);
         setSubmitting(true);
         try {
-            const res = await fetch(`${TRADES}/splits`, {
+            const res = await apiFetch(`${TRADES}/splits`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -277,7 +277,7 @@ function PortfolioPage() {
     async function handleDeleteSplit(splitId: string) {
         setTradeError(null);
         try {
-            const res = await fetch(`${TRADES}/splits/${splitId}`, {
+            const res = await apiFetch(`${TRADES}/splits/${splitId}`, {
                 method: "DELETE",
             });
             if (redirectIfUnauthorized(navigate, res)) return;

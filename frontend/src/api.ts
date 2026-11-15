@@ -13,9 +13,33 @@ export async function redirectIfAuthed(): Promise<void> {
     if (result.status === "ok") throw redirect({ to: "/me" });
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
+function refreshSession(): Promise<boolean> {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = fetch(`${OAUTH}/refresh`, { method: "POST" })
+        .then((res) => res.ok)
+        .catch(() => false)
+        .finally(() => {
+            refreshInFlight = null;
+        });
+    return refreshInFlight;
+}
+
+export async function apiFetch(
+    url: string,
+    init?: RequestInit,
+): Promise<Response> {
+    const res = await fetch(url, init);
+    if (res.status !== 401) return res;
+    const refreshed = await refreshSession();
+    if (!refreshed) return res;
+    return fetch(url, init);
+}
+
 export async function getJson<T>(url: string): Promise<JsonResult<T>> {
     try {
-        const res = await fetch(url);
+        const res = await apiFetch(url);
         if (res.status === 401) return { status: "unauthorized" };
         if (res.ok) return { status: "ok", data: (await res.json()) as T };
     } catch {}

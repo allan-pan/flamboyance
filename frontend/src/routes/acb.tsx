@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { redirectIfUnauthorized } from "../api";
+import { apiFetch, redirectIfUnauthorized } from "../api";
 import { TRADES } from "../endpoints";
 import { CornerLink } from "../CornerLink";
 import {
@@ -43,7 +43,7 @@ function AcbPage() {
     useEffect(() => {
         async function loadYears() {
             try {
-                const res = await fetch(`${TRADES}/acb/years`);
+                const res = await apiFetch(`${TRADES}/acb/years`);
                 if (redirectIfUnauthorized(navigate, res)) return;
                 if (!res.ok) throw new Error(String(res.status));
                 const list: number[] = await res.json();
@@ -62,7 +62,7 @@ function AcbPage() {
         setSales(null);
         async function loadSummary() {
             try {
-                const res = await fetch(`${TRADES}/acb/summary?year=${year}`);
+                const res = await apiFetch(`${TRADES}/acb/summary?year=${year}`);
                 if (redirectIfUnauthorized(navigate, res)) return;
                 if (!res.ok) throw new Error(String(res.status));
                 const data: Sale[] = await res.json();

@@ -11,6 +11,7 @@ from pwdlib import PasswordHash
 from sqlmodel import Session
 
 from . import services
+from .services import REFRESH_TOKEN_EXPIRE_DAYS
 
 SECRET_KEY = os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
@@ -20,6 +21,8 @@ ALGORITHM = os.environ.get("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.environ.get("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
 COOKIE_NAME = "token"
+REFRESH_COOKIE_NAME = "refresh"
+REFRESH_COOKIE_PATH = "/oauth"
 
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
 
@@ -75,6 +78,28 @@ def clear_auth_cookie(response: Response) -> None:
     )
 
 
+def set_refresh_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=token,
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",
+        path=REFRESH_COOKIE_PATH,
+    )
+
+
+def clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",
+    )
+
+
 @dataclass(frozen=True)
 class AuthenticatedUser:
     id: UUID
@@ -82,19 +107,20 @@ class AuthenticatedUser:
 
 
 def get_current_user(
-      token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
-  ) -> AuthenticatedUser:
-      if token is None:
-          raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
-      try:
-          payload = jwt.decode(
-              token,
-              SECRET_KEY,
-              algorithms=[ALGORITHM],
-              options={"require": ["exp", "sub", "email"]},
-          )
-          return AuthenticatedUser(id=UUID(payload["sub"]), email=payload["email"])
-      except (InvalidTokenError, TypeError, ValueError):
-          raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
+    token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
+) -> AuthenticatedUser:
+    if token is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
+    try:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub", "email"]},
+        )
+        return AuthenticatedUser(id=UUID(payload["sub"]), email=payload["email"])
+    except (InvalidTokenError, TypeError, ValueError):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
+
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
