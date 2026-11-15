@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useRouterState } from "@tanstack/react-router";
 import { getJson } from "./api";
 import { OAUTH } from "./endpoints";
 
@@ -8,7 +7,6 @@ export interface SessionUser {
 }
 
 export function useSession() {
-    const pathname = useRouterState({ select: (s) => s.location.pathname });
     const [user, setUser] = useState<SessionUser | null>(null);
     const [checked, setChecked] = useState(false);
 
@@ -16,9 +14,13 @@ export function useSession() {
         let active = true;
 
         async function check() {
-            const found = await getJson<SessionUser>(`${OAUTH}/me`);
-            if (active) {
-                setUser(found);
+            const result = await getJson<SessionUser>(`${OAUTH}/me`);
+            if (!active) return;
+            if (result.status === "ok") {
+                setUser(result.data);
+                setChecked(true);
+            } else if (result.status === "unauthorized") {
+                setUser(null);
                 setChecked(true);
             }
         }
@@ -27,7 +29,7 @@ export function useSession() {
         return () => {
             active = false;
         };
-    }, [pathname]);
+    }, []);
 
     return { user, checked };
 }

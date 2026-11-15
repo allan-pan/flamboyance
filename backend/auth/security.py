@@ -1,17 +1,16 @@
 import os
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
 import jwt
-from database import SessionDep
 from fastapi import Cookie, Depends, HTTPException, Response, status
 from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlmodel import Session
 
 from . import services
-from .models import User
 
 SECRET_KEY = os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
@@ -43,10 +42,11 @@ def authenticate_user(session: Session, email: str, password: str):
     return user
 
 
-def create_access_token(user_id: UUID | str):
+def create_access_token(user_id: UUID | str, email: str):
     now = datetime.now(UTC)
     pl = {
         "sub": str(user_id),
+        "email": email,
         "iat": now,
         "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     }
@@ -75,29 +75,26 @@ def clear_auth_cookie(response: Response) -> None:
     )
 
 
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    id: UUID
+    email: str
+
+
 def get_current_user(
-    session: SessionDep, token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None
-):
-    unauthorized = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="not authen",
-    )
-    if token is None:
-        raise unauthorized
-    try:
-        payload = jwt.decode(
-            token,
-            SECRET_KEY,
-            algorithms=[ALGORITHM],
-            options={"require": ["exp", "sub"]},
-        )
-    except InvalidTokenError:
-        raise unauthorized
+      token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
+  ) -> AuthenticatedUser:
+      if token is None:
+          raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
+      try:
+          payload = jwt.decode(
+              token,
+              SECRET_KEY,
+              algorithms=[ALGORITHM],
+              options={"require": ["exp", "sub", "email"]},
+          )
+          return AuthenticatedUser(id=UUID(payload["sub"]), email=payload["email"])
+      except (InvalidTokenError, TypeError, ValueError):
+          raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
 
-    user = services.get_user_by_id(session, payload["sub"])
-    if user is None:
-        raise unauthorized
-    return user
-
-
-CurrentUser = Annotated[User, Depends(get_current_user)]
+CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]

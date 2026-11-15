@@ -50,7 +50,7 @@ def login(
             status.HTTP_401_UNAUTHORIZED,
             "Incorrect email or password",
         )
-    set_auth_cookie(response, create_access_token(user.id))
+    set_auth_cookie(response, create_access_token(user.id, user.email))
     return UserPublic(email=user.email)
 
 

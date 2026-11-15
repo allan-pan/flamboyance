@@ -1,7 +1,8 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useCallback } from "react";
 import { ResponsivePie } from "@nivo/pie";
 import { animated } from "@react-spring/web";
+import { getJson, redirectIfUnauthorized } from "../api";
 import { OAUTH, TRADES } from "../endpoints";
 import { CornerLink } from "../CornerLink";
 import {
@@ -16,13 +17,18 @@ import {
     tableClass,
 } from "../styles";
 
-export const Route = createFileRoute("/me")({
-    component: PortfolioPage,
-});
-
 interface Account {
     email: string;
 }
+
+export const Route = createFileRoute("/me")({
+    loader: async (): Promise<Account | null> => {
+        const result = await getJson<Account>(`${OAUTH}/me`);
+        if (result.status === "unauthorized") throw redirect({ to: "/login" });
+        return result.status === "ok" ? result.data : null;
+    },
+    component: PortfolioPage,
+});
 
 interface Trade {
     id: string;
@@ -74,6 +80,11 @@ function today(): string {
     return new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto", })
 }
 
+async function errorDetail(res: Response, fallback: string): Promise<string> {
+    const body = await res.json();
+    return typeof body.detail === "string" ? body.detail : fallback;
+}
+
 function AccountCard({
     email,
     onLogout,
@@ -102,9 +113,8 @@ function AccountCard({
 
 function PortfolioPage() {
     const navigate = useNavigate();
+    const account = Route.useLoaderData();
 
-    const [account, setAccount] = useState<Account | null>(null);
-    const [accountError, setAccountError] = useState<string | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
 
     const [trades, setTrades] = useState<Trade[] | null>(null);
@@ -128,32 +138,12 @@ function PortfolioPage() {
     const [denominator, setDenominator] = useState("");
     const [exDate, setExDate] = useState(today());
     
-    useEffect(() => {
-        async function loadAccount() {
-            try {
-                const response = await fetch(`${OAUTH}/me`);
-                if (response.status == 401) {
-                    navigate({ to: "/login" });
-                    return;
-                }
-                if (!response.ok) throw new Error(String(response.status));
-                setAccount(await response.json());
-            } catch {
-                setAccountError("account not found");
-            }
-        }
-        loadAccount();
-    }, [navigate]);
-    
     const loadHoldings = useCallback(async () => {
         setHoldingsLoading(true);
         setHoldingsError(null);
         try {
             const res = await fetch(`${TRADES}/holdings`);
-            if (res.status === 401) {
-                navigate({ to: "/login" });
-                return;
-            }
+            if (redirectIfUnauthorized(navigate, res)) return;
             if (!res.ok) throw new Error(String(res.status));
             setHoldings(await res.json());
         } catch {
@@ -171,10 +161,7 @@ function PortfolioPage() {
                     fetch(TRADES),
                     fetch(`${TRADES}/splits`),
                 ]);
-                if (tradesRes.status === 401 || splitsRes.status === 401) {
-                    navigate({ to: "/login" });
-                    return;
-                }
+                if (redirectIfUnauthorized(navigate, tradesRes, splitsRes)) return;
                 if (!tradesRes.ok) throw new Error(String(tradesRes.status));
                 if (!splitsRes.ok) throw new Error(String(splitsRes.status));
                 setTrades(await tradesRes.json());
@@ -207,17 +194,9 @@ function PortfolioPage() {
                     trade_date: tradeDate,
                 }),
             });
-            if (res.status === 401) {
-                navigate({ to: "/login" });
-                return;
-            }
+            if (redirectIfUnauthorized(navigate, res)) return;
             if (!res.ok) {
-                const body = await res.json();
-                setTradeError(
-                    typeof body.detail === "string"
-                        ? body.detail
-                        : "trade error",
-                );
+                setTradeError(await errorDetail(res, "trade error"));
                 return;
             }
             const created: Trade = await res.json();
@@ -246,16 +225,10 @@ function PortfolioPage() {
             const res = await fetch(`${TRADES}/${tradeId}`, {
                 method: "DELETE",
             });
-            if (res.status === 401) {
-                navigate({ to: "/login" });
-                return;
-            }
+            if (redirectIfUnauthorized(navigate, res)) return;
             if (!res.ok) {
-                const body = await res.json();
                 setTradeError(
-                    typeof body.detail === "string"
-                        ? body.detail
-                        : "could not delete the trade",
+                    await errorDetail(res, "could not delete the trade"),
                 );
                 return;
             }
@@ -283,15 +256,9 @@ function PortfolioPage() {
                     ex_date: exDate,
                 }),
             });
-            if (res.status === 401) {
-                navigate({ to: "/login" });
-                return;
-            }
+            if (redirectIfUnauthorized(navigate, res)) return;
             if (!res.ok) {
-                const body = await res.json();
-                setTradeError(
-                    typeof body.detail === "string" ? body.detail : "split error",
-                );
+                setTradeError(await errorDetail(res, "split error"));
                 return;
             }
             const created: Split = await res.json();
@@ -313,16 +280,10 @@ function PortfolioPage() {
             const res = await fetch(`${TRADES}/splits/${splitId}`, {
                 method: "DELETE",
             });
-            if (res.status === 401) {
-                navigate({ to: "/login" });
-                return;
-            }
+            if (redirectIfUnauthorized(navigate, res)) return;
             if (!res.ok) {
-                const body = await res.json();
                 setTradeError(
-                    typeof body.detail === "string"
-                        ? body.detail
-                        : "could not delete the split",
+                    await errorDetail(res, "could not delete the split"),
                 );
                 return;
             }
@@ -342,15 +303,11 @@ function PortfolioPage() {
         navigate({ to: "/" });
     }
 
-    if (accountError) return <p>{accountError}</p>;
-    if (!account) return <p>loading..</p>;
+    if (!account) return <p>account not found</p>;
 
     const loadedHoldings = holdings ?? [];
     const pieData = loadedHoldings
-        .filter(
-            (h): h is typeof h & { market_value_cad: number } =>
-                h.market_value_cad !== null,
-        )
+        .filter((h) => h.market_value_cad !== null)
         .map((h) => ({
             id: h.symbol,
             value: Number(h.weight_pct),

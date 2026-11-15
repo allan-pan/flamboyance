@@ -156,6 +156,17 @@ class InsufficientShares(Exception):
     """not enough shares"""
 
 
+class UnknownUser(Exception):
+    """user row not found"""
+
+
+def _lock_user(session: Session, user_id: UUID) -> bool:
+    row = session.exec(
+        select(User).where(col(User.id) == user_id).with_for_update()
+    ).first()
+    return row is not None
+
+
 def _user_trades(session: Session, user_id, symbol: str | None = None):
     statement = select(Trade).where(col(Trade.user_id) == user_id)
     if symbol is not None:
@@ -221,7 +232,8 @@ def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
     currency = listing_currency(symbol)
     fx_rate = cad_rate(session, currency, new_trade.trade_date)
 
-    session.exec(select(User).where(col(User.id) == user_id).with_for_update()).one()
+    if not _lock_user(session, user_id):
+        raise UnknownUser("not authenticated")
 
     new_input = TradeInput(
         trade_date=new_trade.trade_date,
@@ -275,6 +287,8 @@ def get_trades(session: SessionDep, current_user: CurrentUser):
 def add_trade(new_trade: TradeCreate, session: SessionDep, current_user: CurrentUser):
     try:
         return create_trade(session, current_user.id, new_trade)
+    except UnknownUser:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
     except (InsufficientShares, RateUnavailable, CurrencyUnavailable) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error))
 
@@ -295,9 +309,8 @@ def add_split(new_split: SplitCreate, session: SessionDep, current_user: Current
     symbol = new_split.symbol.strip().upper()
     recorded_at = _utcnow()
 
-    session.exec(
-        select(User).where(col(User.id) == current_user.id).with_for_update()
-    ).one()
+    if not _lock_user(session, current_user.id):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
 
     existing = session.exec(
         select(Split).where(
@@ -350,9 +363,8 @@ def add_split(new_split: SplitCreate, session: SessionDep, current_user: Current
 
 @router.delete("/splits/{split_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_split(split_id: UUID, session: SessionDep, current_user: CurrentUser):
-    session.exec(
-        select(User).where(col(User.id) == current_user.id).with_for_update()
-    ).one()
+    if not _lock_user(session, current_user.id):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
 
     split = session.exec(
         select(Split).where(
@@ -383,9 +395,8 @@ def delete_split(split_id: UUID, session: SessionDep, current_user: CurrentUser)
 
 @router.delete("/{trade_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_trade(trade_id: UUID, session: SessionDep, current_user: CurrentUser):
-    session.exec(
-        select(User).where(col(User.id) == current_user.id).with_for_update()
-    ).one()
+    if not _lock_user(session, current_user.id):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
 
     trade = session.exec(
         select(Trade).where(
