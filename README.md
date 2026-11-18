@@ -6,6 +6,7 @@ Flamingo
    ```bash
    cp .env.example .env    # set variables
    docker compose up --build
+   docker compose exec api python -m routers.bankofcanada_sync --start 2024-03-15 --end 2026-11-17     # backfill fx rates
    ```
 
 ## selfhost
