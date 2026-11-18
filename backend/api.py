@@ -21,6 +21,8 @@ UNAVAILABLE_MESSAGE = "could not connect to yfinance"
 def quote(symbol: str):
     try:
         return yfinance_api.fetch_historical_data(symbol)
+    except yfinance_api.InvalidSymbol:
+        raise HTTPException(status_code=404, detail="invalid symbol")
     except Exception:
         raise HTTPException(status_code=503, detail=UNAVAILABLE_MESSAGE)
 

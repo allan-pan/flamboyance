@@ -10,10 +10,16 @@ import pandas as pd
 import yfinance as yf
 
 
+class InvalidSymbol(Exception):
+    """yfinance has no history for the symbol"""
+
+
 def fetch_historical_data(symbol):
     ticker = yf.Ticker(symbol)
 
     historical_data = ticker.history(period="max", interval="1d")
+    if historical_data.empty:
+        raise InvalidSymbol(symbol)
     historical_data = historical_data.dropna(subset=["Open", "High", "Low", "Close"])
 
     last_price = ticker.fast_info.last_price
@@ -219,6 +225,8 @@ class CurrencyUnavailable(Exception):
 def listing_currency(symbol):
     try:
         currency = yf.Ticker(symbol).fast_info.currency
+    except KeyError:
+        raise CurrencyUnavailable("invalid symbol")
     except Exception:
         raise CurrencyUnavailable("could not connect to yfinance")
     if not currency:
