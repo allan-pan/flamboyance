@@ -11,12 +11,11 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
+from demo_seed_data import SEED_PRICES
 
-YAHOO_CALLS_PER_MINUTE = int(os.environ.get("YAHOO_CALLS_PER_MINUTE", "6"))
+YAHOO_CALLS_PER_MINUTE = int(os.environ.get("YAHOO_CALLS_PER_MINUTE", "15"))
 STREAM_SECONDS = int(os.environ.get("STREAM_SECONDS", "180"))
 WINDOW_SECONDS = 60
-
-SEED_PRICES: dict[str, Decimal] = {}
 
 
 class YahooRateLimited(Exception):

@@ -10,6 +10,8 @@ export const Route = createFileRoute("/quote/$symbol")({
     component: QuotePage,
 });
 
+const CONNECT_ERROR = "could not connect to yfinance";
+
 function QuotePage() {
     const { symbol: routeSymbol } = Route.useParams();
     const symbol = routeSymbol.toUpperCase();
@@ -18,7 +20,7 @@ function QuotePage() {
     const [priceData, setPriceData] = useState<Price>();
     const [newCandle, setNewCandle] = useState<Candle>();
     const [activeChart, setActiveChart] = useState("main");
-    const [quoteError, setQuoteError] = useState(false);
+    const [quoteError, setQuoteError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
     const updateCandle = (candle: Candle): void => {
@@ -35,14 +37,16 @@ function QuotePage() {
             try {
                 response = await fetch(endpoint);
             } catch {
-                setQuoteError(true);
+                setQuoteError(CONNECT_ERROR);
                 return;
             }
             if (!response.ok) {
-                setQuoteError(true);
+                setQuoteError(
+                    response.status === 429 ? "too many requests" : CONNECT_ERROR,
+                );
                 return;
             }
-            setQuoteError(false);
+            setQuoteError(null);
             const quoteData = await response.json();
             if (activeChart === "main") {
                 const [[candle, volume], price] = quoteData;
@@ -102,9 +106,7 @@ function QuotePage() {
                 ← home
             </CornerLink>
             {quoteError ? (
-                <span className="text-ctp-red-500">
-                    could not connect to yfinance
-                </span>
+                <span className="text-ctp-red-500">{quoteError}</span>
             ) : candleData.length === 0 ? (
                 "loading..."
             ) : activeChart === "main" ? (
