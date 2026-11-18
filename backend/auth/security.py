@@ -5,8 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Cookie, Depends, HTTPException, Response, status
-from jwt.exceptions import InvalidTokenError
+from fastapi import Depends, Response
 from pwdlib import PasswordHash
 from sqlmodel import Session
 
@@ -16,6 +15,12 @@ from .services import REFRESH_TOKEN_EXPIRE_DAYS
 SECRET_KEY = os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
     raise RuntimeError("key is not set")
+
+_demo_user_id = os.environ.get("DEMO_USER_ID")
+if not _demo_user_id:
+    raise RuntimeError("DEMO_USER_ID is not set")
+DEMO_USER_ID = UUID(_demo_user_id)
+DEMO_EMAIL = os.environ.get("DEMO_EMAIL", "demo@example.com")
 
 ALGORITHM = os.environ.get("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.environ.get("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
@@ -106,21 +111,8 @@ class AuthenticatedUser:
     email: str
 
 
-def get_current_user(
-    token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
-) -> AuthenticatedUser:
-    if token is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
-    try:
-        payload = jwt.decode(
-            token,
-            SECRET_KEY,
-            algorithms=[ALGORITHM],
-            options={"require": ["exp", "sub", "email"]},
-        )
-        return AuthenticatedUser(id=UUID(payload["sub"]), email=payload["email"])
-    except (InvalidTokenError, TypeError, ValueError):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
+def get_current_user() -> AuthenticatedUser:
+    return AuthenticatedUser(id=DEMO_USER_ID, email=DEMO_EMAIL)
 
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]

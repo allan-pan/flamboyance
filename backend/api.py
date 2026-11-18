@@ -4,10 +4,11 @@ from collections.abc import AsyncIterable
 from typing import TypedDict
 
 from auth import router as auth_router
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 from routers import yfinance_api
+from routers.yfinance_api import YahooRateLimited
 from trades import router as trade_router
 
 router = APIRouter()
@@ -17,10 +18,20 @@ router.include_router(trade_router)
 UNAVAILABLE_MESSAGE = "could not connect to yfinance"
 
 
+def too_many_requests(error: YahooRateLimited) -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "too many requests",
+        headers={"Retry-After": str(error.retry_after)},
+    )
+
+
 @router.get("/quote/{symbol:path}")
 def quote(symbol: str):
     try:
         return yfinance_api.fetch_historical_data(symbol)
+    except YahooRateLimited as error:
+        raise too_many_requests(error)
     except Exception:
         raise HTTPException(status_code=503, detail=UNAVAILABLE_MESSAGE)
 
@@ -29,6 +40,8 @@ def quote(symbol: str):
 def quoteid(symbol: str):
     try:
         return yfinance_api.fetch_intraday_data(symbol)
+    except YahooRateLimited as error:
+        raise too_many_requests(error)
     except Exception:
         raise HTTPException(status_code=503, detail=UNAVAILABLE_MESSAGE)
 
@@ -40,6 +53,7 @@ class Price(BaseModel):
 
 CLOSED = ServerSentEvent(event="closed", raw_data="market closed")
 UNAVAILABLE = ServerSentEvent(event="closed", raw_data=UNAVAILABLE_MESSAGE)
+RATE_LIMITED = ServerSentEvent(event="closed", raw_data="demo limit reached")
 
 
 async def closed_event(symbol: str) -> ServerSentEvent | None:
@@ -53,13 +67,23 @@ async def closed_event(symbol: str) -> ServerSentEvent | None:
 
 @router.get("/price/{symbol:path}", response_class=EventSourceResponse)
 async def price(symbol: str) -> AsyncIterable[ServerSentEvent]:
-    closed = await closed_event(symbol)
+    try:
+        closed = await closed_event(symbol)
+    except YahooRateLimited:
+        yield RATE_LIMITED
+        return
     if closed is not None:
         yield closed
         return
     try:
-        async for item in yfinance_api.fetch_price(symbol):
-            yield ServerSentEvent(data=Price(**item))
+        async with asyncio.timeout(yfinance_api.STREAM_SECONDS):
+            async for item in yfinance_api.fetch_price(symbol):
+                yield ServerSentEvent(data=Price(**item))
+    except TimeoutError:
+        pass
+    except YahooRateLimited:
+        yield RATE_LIMITED
+        return
     except Exception:
         yield UNAVAILABLE
         return
@@ -76,7 +100,11 @@ class OHLCCandle(TypedDict):
 
 @router.get("/idcandles/{symbol:path}", response_class=EventSourceResponse)
 async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
-    closed = await closed_event(symbol)
+    try:
+        closed = await closed_event(symbol)
+    except YahooRateLimited:
+        yield RATE_LIMITED
+        return
     if closed is not None:
         yield closed
         return
@@ -85,15 +113,31 @@ async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
     current_candle: OHLCCandle | None = None
 
     try:
-        async for message in yfinance_api.fetch_idcandle(symbol):
-            minute_key = (int(message["time"]) // 60) * 60
-            price = message["price"]
+        async with asyncio.timeout(yfinance_api.STREAM_SECONDS):
+            async for message in yfinance_api.fetch_idcandle(symbol):
+                minute_key = (int(message["time"]) // 60) * 60
+                price = message["price"]
 
-            if minute_key < current_minute_key:
-                continue
+                if minute_key < current_minute_key:
+                    continue
 
-            elif minute_key == current_minute_key:
-                if not current_candle:
+                elif minute_key == current_minute_key:
+                    if not current_candle:
+                        current_candle = {
+                            "time": minute_key,
+                            "open": price,
+                            "high": price,
+                            "low": price,
+                            "close": price,
+                        }
+                    else:
+                        current_candle["high"] = max(price, current_candle["high"])
+                        current_candle["low"] = min(price, current_candle["low"])
+                        current_candle["close"] = price
+                else:
+                    if current_candle:
+                        yield ServerSentEvent(data=current_candle)
+                    current_minute_key = minute_key
                     current_candle = {
                         "time": minute_key,
                         "open": price,
@@ -101,21 +145,11 @@ async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
                         "low": price,
                         "close": price,
                     }
-                else:
-                    current_candle["high"] = max(price, current_candle["high"])
-                    current_candle["low"] = min(price, current_candle["low"])
-                    current_candle["close"] = price
-            else:
-                if current_candle:
-                    yield ServerSentEvent(data=current_candle)
-                current_minute_key = minute_key
-                current_candle = {
-                    "time": minute_key,
-                    "open": price,
-                    "high": price,
-                    "low": price,
-                    "close": price,
-                }
+    except TimeoutError:
+        pass
+    except YahooRateLimited:
+        yield RATE_LIMITED
+        return
     except Exception:
         yield UNAVAILABLE
         return

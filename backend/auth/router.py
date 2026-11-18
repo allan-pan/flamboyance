@@ -90,13 +90,5 @@ def refresh(
 
 
 @router.post("/logout")
-def logout(
-    response: Response,
-    session: SessionDep,
-    refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE_NAME)] = None,
-):
-    if refresh_token is not None:
-        services.revoke_refresh_token(session, refresh_token)
-    clear_auth_cookie(response)
-    clear_refresh_cookie(response)
+def logout():
     return {"logged out": True}

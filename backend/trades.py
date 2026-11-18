@@ -1,24 +1,26 @@
+from contextvars import ContextVar
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
-from uuid import UUID
+from typing import Annotated, Literal
+from urllib.parse import unquote
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from acb import Oversold, SplitInput, TradeInput, compute_acb, sales_in_year
-from auth.models import User
 from auth.security import CurrentUser
 from database import SessionDep
-from fastapi import APIRouter, HTTPException, status
-from pydantic import field_validator, model_validator
+from fastapi import APIRouter, Depends, Header, HTTPException, status
+from pydantic import ValidationError, field_validator, model_validator
 from routers.bankofcanada import RateUnavailable, cad_rate, latest_cad_rates
 from routers.yfinance_api import (
     CurrencyUnavailable,
     PriceUnavailable,
+    YahooRateLimited,
     last_price,
     listing_currency,
 )
-from sqlalchemy import CheckConstraint, DateTime, Numeric, UniqueConstraint, func, text
+from sqlalchemy import CheckConstraint, DateTime, Numeric, UniqueConstraint, text
 from sqlmodel import Field, Session, SQLModel, col, select
 
 
@@ -152,26 +154,49 @@ class AcbStepResponse(SQLModel):
     ratio: str | None
 
 
+class DemoTrades(SQLModel):
+    """temporary user trades"""
+
+    trades: list[TradePublic] = Field(default_factory=list)
+    deleted_trade_ids: list[UUID] = Field(default_factory=list)
+    splits: list[SplitPublic] = Field(default_factory=list)
+    deleted_split_ids: list[UUID] = Field(default_factory=list)
+
+
+demo_trades: ContextVar[DemoTrades] = ContextVar(
+    "demo_trades", default=DemoTrades()
+)
+
+
+async def load_demo_trades(
+    x_demo_overlay: Annotated[str | None, Header()] = None,
+) -> None:
+    if x_demo_overlay is None:
+        demo_trades.set(DemoTrades())
+        return
+    try:
+        demo_trades.set(DemoTrades.model_validate_json(unquote(x_demo_overlay)))
+    except ValidationError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad demo overlay")
+
+
 class InsufficientShares(Exception):
     """not enough shares"""
 
 
-class UnknownUser(Exception):
-    """user row not found"""
-
-
-def _lock_user(session: Session, user_id: UUID) -> bool:
-    row = session.exec(
-        select(User).where(col(User.id) == user_id).with_for_update()
-    ).first()
-    return row is not None
-
-
-def _user_trades(session: Session, user_id, symbol: str | None = None):
+def _user_trades(session: Session, user_id, symbol: str | None = None) -> list[Trade]:
     statement = select(Trade).where(col(Trade.user_id) == user_id)
     if symbol is not None:
         statement = statement.where(col(Trade.symbol) == symbol)
-    return list(session.exec(statement).all())
+    overlay = demo_trades.get()
+    hidden = set(overlay.deleted_trade_ids)
+    seed = [t for t in session.exec(statement).all() if t.id not in hidden]
+    added = [
+        Trade(user_id=user_id, **t.model_dump())
+        for t in overlay.trades
+        if symbol is None or t.symbol == symbol
+    ]
+    return seed + added
 
 
 def _as_input(trade):
@@ -189,7 +214,15 @@ def _user_splits(session: Session, user_id, symbol: str | None = None) -> list[S
     statement = select(Split).where(col(Split.user_id) == user_id)
     if symbol is not None:
         statement = statement.where(col(Split.symbol) == symbol)
-    return list(session.exec(statement).all())
+    overlay = demo_trades.get()
+    hidden = set(overlay.deleted_split_ids)
+    seed = [s for s in session.exec(statement).all() if s.id not in hidden]
+    added = [
+        Split(user_id=user_id, **s.model_dump())
+        for s in overlay.splits
+        if symbol is None or s.symbol == symbol
+    ]
+    return seed + added
 
 
 def _as_split_input(split: Split) -> SplitInput:
@@ -225,15 +258,12 @@ def _sale_row(step, symbol: str) -> dict:
     }
 
 
-def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
+def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate) -> Trade:
     symbol = new_trade.symbol.strip().upper()
     recorded_at = _utcnow()
 
     currency = listing_currency(symbol)
     fx_rate = cad_rate(session, currency, new_trade.trade_date)
-
-    if not _lock_user(session, user_id):
-        raise UnknownUser("not authenticated")
 
     new_input = TradeInput(
         trade_date=new_trade.trade_date,
@@ -251,7 +281,8 @@ def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
         except Oversold:
             raise InsufficientShares("not enough shares")
 
-    saved_trade = Trade(
+    return Trade(
+        id=uuid4(),
         user_id=user_id,
         symbol=symbol,
         trade=new_trade.trade,
@@ -263,23 +294,19 @@ def create_trade(session: Session, user_id: UUID, new_trade: TradeCreate):
         trade_date=new_trade.trade_date,
         created_at=recorded_at,
     )
-    session.add(saved_trade)
-    session.commit()
-    session.refresh(saved_trade)
-    return saved_trade
 
 
-router = APIRouter(prefix="/trades")
+router = APIRouter(
+    prefix="/trades", dependencies=[Depends(load_demo_trades)]
+)
 
 
 @router.get("", response_model=list[TradePublic])
 def get_trades(session: SessionDep, current_user: CurrentUser):
-    return list(
-        session.exec(
-            select(Trade)
-            .where(col(Trade.user_id) == current_user.id)
-            .order_by(col(Trade.trade_date).desc(), col(Trade.created_at).desc())
-        ).all()
+    return sorted(
+        _user_trades(session, current_user.id),
+        key=lambda t: (t.trade_date, t.created_at),
+        reverse=True,
     )
 
 
@@ -287,20 +314,22 @@ def get_trades(session: SessionDep, current_user: CurrentUser):
 def add_trade(new_trade: TradeCreate, session: SessionDep, current_user: CurrentUser):
     try:
         return create_trade(session, current_user.id, new_trade)
-    except UnknownUser:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
+    except YahooRateLimited as error:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too many requests",
+            headers={"Retry-After": str(error.retry_after)},
+        )
     except (InsufficientShares, RateUnavailable, CurrencyUnavailable) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error))
 
 
 @router.get("/splits", response_model=list[SplitPublic])
 def get_splits(session: SessionDep, current_user: CurrentUser):
-    return list(
-        session.exec(
-            select(Split)
-            .where(col(Split.user_id) == current_user.id)
-            .order_by(col(Split.ex_date).desc(), col(Split.created_at).desc())
-        ).all()
+    return sorted(
+        _user_splits(session, current_user.id),
+        key=lambda s: (s.ex_date, s.created_at),
+        reverse=True,
     )
 
 
@@ -309,17 +338,12 @@ def add_split(new_split: SplitCreate, session: SessionDep, current_user: Current
     symbol = new_split.symbol.strip().upper()
     recorded_at = _utcnow()
 
-    if not _lock_user(session, current_user.id):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
-
-    existing = session.exec(
-        select(Split).where(
-            col(Split.user_id) == current_user.id,
-            col(Split.symbol) == symbol,
-            col(Split.ex_date) == new_split.ex_date,
-        )
-    ).first()
-    if existing is not None:
+    existing = [
+        s
+        for s in _user_splits(session, current_user.id, symbol)
+        if s.ex_date == new_split.ex_date
+    ]
+    if existing:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "split already recorded for that date"
         )
@@ -347,7 +371,8 @@ def add_split(new_split: SplitCreate, session: SessionDep, current_user: Current
             status.HTTP_422_UNPROCESSABLE_ENTITY, "no shares held on that date"
         )
 
-    saved_split = Split(
+    return Split(
+        id=uuid4(),
         user_id=current_user.id,
         symbol=symbol,
         numerator=new_split.numerator,
@@ -355,106 +380,31 @@ def add_split(new_split: SplitCreate, session: SessionDep, current_user: Current
         ex_date=new_split.ex_date,
         created_at=recorded_at,
     )
-    session.add(saved_split)
-    session.commit()
-    session.refresh(saved_split)
-    return saved_split
-
-
-@router.delete("/splits/{split_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_split(split_id: UUID, session: SessionDep, current_user: CurrentUser):
-    if not _lock_user(session, current_user.id):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
-
-    split = session.exec(
-        select(Split).where(
-            col(Split.id) == split_id, col(Split.user_id) == current_user.id
-        )
-    ).first()
-    if split is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "split not found")
-
-    trades = [
-        _as_input(t) for t in _user_trades(session, current_user.id, split.symbol)
-    ]
-    remaining = [
-        _as_split_input(s)
-        for s in _user_splits(session, current_user.id, split.symbol)
-        if s.id != split.id
-    ]
-    try:
-        compute_acb(trades, remaining)
-    except Oversold:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "later sell depends on this split"
-        )
-
-    session.delete(split)
-    session.commit()
-
-
-@router.delete("/{trade_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_trade(trade_id: UUID, session: SessionDep, current_user: CurrentUser):
-    if not _lock_user(session, current_user.id):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
-
-    trade = session.exec(
-        select(Trade).where(
-            col(Trade.id) == trade_id, col(Trade.user_id) == current_user.id
-        )
-    ).first()
-    if trade is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "trade not found")
-
-    others = [
-        _as_input(t)
-        for t in _user_trades(session, current_user.id, trade.symbol)
-        if t.id != trade.id
-    ]
-    splits = [
-        _as_split_input(s) for s in _user_splits(session, current_user.id, trade.symbol)
-    ]
-    try:
-        compute_acb(others, splits)
-    except Oversold:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "later sell depends on this trade"
-        )
-
-    session.delete(trade)
-    session.commit()
 
 
 @router.get("/acb/years")
 def acb_years(session: SessionDep, current_user: CurrentUser):
     year = datetime.now(UTC).year
-    first_trade = session.exec(
-        select(func.min(col(Trade.trade_date))).where(
-            col(Trade.user_id) == current_user.id
-        )
-    ).one()
-    if first_trade is None:
+    dates = [t.trade_date for t in _user_trades(session, current_user.id)]
+    if not dates:
         return [year]
-    first_year = first_trade.year
+    first_year = min(dates).year
     return list(range(first_year, max(year, first_year) + 1))
 
 
 @router.get("/acb/summary")
 def acb_summary(year: int, session: SessionDep, current_user: CurrentUser):
-    sold_symbols = session.exec(
-        select(col(Trade.symbol))
-        .where(
-            col(Trade.user_id) == current_user.id,
-            col(Trade.trade) == "sell",
-            col(Trade.trade_date) >= date(year, 1, 1),
-            col(Trade.trade_date) <= date(year, 12, 31),
-        )
-        .distinct()
-    ).all()
-
     by_symbol: dict[str, list[Trade]] = {}
     for trade in _user_trades(session, current_user.id):
         by_symbol.setdefault(trade.symbol, []).append(trade)
+
+    sold_symbols = {
+        trade.symbol
+        for trades in by_symbol.values()
+        for trade in trades
+        if trade.trade == "sell"
+        and date(year, 1, 1) <= trade.trade_date <= date(year, 12, 31)
+    }
 
     rows = []
     splits_by_symbol = _splits_by_symbol(_user_splits(session, current_user.id))

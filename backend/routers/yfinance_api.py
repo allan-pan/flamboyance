@@ -1,6 +1,9 @@
 import asyncio
 import math
+import os
+import threading
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
@@ -9,8 +12,38 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
+YAHOO_CALLS_PER_MINUTE = int(os.environ.get("YAHOO_CALLS_PER_MINUTE", "6"))
+STREAM_SECONDS = int(os.environ.get("STREAM_SECONDS", "180"))
+WINDOW_SECONDS = 60
+
+SEED_PRICES: dict[str, Decimal] = {}
+
+
+class YahooRateLimited(Exception):
+    """yahoo call budget used up"""
+
+    def __init__(self, retry_after: int):
+        super().__init__("demo limit reached")
+        self.retry_after = retry_after
+
+
+_call_times: deque[float] = deque()
+_budget_lock = threading.Lock()
+
+
+def spend_yahoo_call() -> None:
+    now = time.monotonic()
+    with _budget_lock:
+        while _call_times and now - _call_times[0] >= WINDOW_SECONDS:
+            _call_times.popleft()
+        if len(_call_times) >= YAHOO_CALLS_PER_MINUTE:
+            wait = WINDOW_SECONDS - (now - _call_times[0])
+            raise YahooRateLimited(max(1, math.ceil(wait)))
+        _call_times.append(now)
+
 
 def fetch_historical_data(symbol):
+    spend_yahoo_call()
     ticker = yf.Ticker(symbol)
 
     historical_data = ticker.history(period="max", interval="1d")
@@ -45,6 +78,7 @@ def parse_historical_data(historical_data):
 
 
 def fetch_intraday_data(symbol):
+    spend_yahoo_call()
     ticker = yf.Ticker(symbol)
 
     intraday_data = ticker.history(period="1d", interval="1m", prepost=True)
@@ -107,6 +141,7 @@ def market_state(symbol: str) -> str | None:
     cached = _state_cache.get(symbol)
     if cached is not None and time.monotonic() - cached[0] < STATE_TTL_SECONDS:
         return cached[1]
+    spend_yahoo_call()
     try:
         state = yf.Ticker(symbol).info.get("marketState") or "CLOSED"
     except Exception:
@@ -122,6 +157,8 @@ def is_live(symbol: str) -> bool:
 
 @asynccontextmanager
 async def connect(symbol, on_message):
+    spend_yahoo_call()
+
     def message_handler(trade_data):
         message = {
             "time": int(trade_data["time"]) / 1000,
@@ -217,6 +254,7 @@ class CurrencyUnavailable(Exception):
 
 
 def listing_currency(symbol):
+    spend_yahoo_call()
     try:
         currency = yf.Ticker(symbol).fast_info.currency
     except Exception:
@@ -238,6 +276,9 @@ def last_price(symbol: str) -> Decimal:
     cached = _price_cache.get(symbol)
     if cached is not None and time.monotonic() - cached[0] < PRICE_TTL_SECONDS:
         return cached[1]
+    if symbol in SEED_PRICES:
+        return SEED_PRICES[symbol]
+    spend_yahoo_call()
     try:
         price = yf.Ticker(symbol).fast_info.last_price
     except Exception:

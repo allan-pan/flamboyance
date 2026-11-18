@@ -5,6 +5,7 @@ import { animated } from "@react-spring/web";
 import { getJson, redirectIfUnauthorized, apiFetch } from "../api";
 import { OAUTH, TRADES } from "../endpoints";
 import { CornerLink } from "../CornerLink";
+import { demoOverlay } from "../demoOverlay";
 import {
     errorTextClass,
     fieldClass,
@@ -85,15 +86,7 @@ async function errorDetail(res: Response, fallback: string): Promise<string> {
     return typeof body.detail === "string" ? body.detail : fallback;
 }
 
-function AccountCard({
-    email,
-    onLogout,
-    busy,
-}: {
-    email: string;
-    onLogout: () => void;
-    busy: boolean;
-}) {
+function AccountCard({ email }: { email: string }) {
     return (
         <div className={`${panelClass} shrink-0 w-full p-6 flex flex-col items-center text-center space-y-4`}>
             <h1 className={pageTitleClass}>portfolio</h1>
@@ -101,9 +94,8 @@ function AccountCard({
                 {email}
             </p>
             <button
-                onClick={onLogout}
-                disabled={busy}
-                className={`${primaryButtonClass} w-full py-2`}
+                disabled
+                className={`${primaryButtonClass} w-full py-2 cursor-not-allowed opacity-50`}
             >
                 log out
             </button>
@@ -114,8 +106,6 @@ function AccountCard({
 function PortfolioPage() {
     const navigate = useNavigate();
     const account = Route.useLoaderData();
-
-    const [loggingOut, setLoggingOut] = useState(false);
 
     const [trades, setTrades] = useState<Trade[] | null>(null);
     const [tradesLoadError, setTradesLoadError] = useState<string | null>(null);
@@ -200,6 +190,7 @@ function PortfolioPage() {
                 return;
             }
             const created: Trade = await res.json();
+            demoOverlay.trades.push(created);
             setTrades((previous) =>
                 [created, ...(previous ?? [])].sort(
                     (a, b) =>
@@ -219,26 +210,17 @@ function PortfolioPage() {
         }
     }
 
-    async function handleDeleteTrade(tradeId: string) {
+    function handleDeleteTrade(tradeId: string) {
         setTradeError(null);
-        try {
-            const res = await apiFetch(`${TRADES}/${tradeId}`, {
-                method: "DELETE",
-            });
-            if (redirectIfUnauthorized(navigate, res)) return;
-            if (!res.ok) {
-                setTradeError(
-                    await errorDetail(res, "could not delete the trade"),
-                );
-                return;
-            }
-            setTrades((previous) =>
-                (previous ?? []).filter((trade) => trade.id !== tradeId),
-            );
-            loadHoldings();
-        } catch {
-            setTradeError("server error");
+        if (demoOverlay.trades.some((t) => t.id === tradeId)) {
+            demoOverlay.trades = demoOverlay.trades.filter((t) => t.id !== tradeId);
+        } else {
+            demoOverlay.deletedTradeIds.push(tradeId);
         }
+        setTrades((previous) =>
+            (previous ?? []).filter((trade) => trade.id !== tradeId),
+        );
+        loadHoldings();
     }
 
     async function handleAddSplit(e: React.SubmitEvent<HTMLFormElement>) {
@@ -262,6 +244,7 @@ function PortfolioPage() {
                 return;
             }
             const created: Split = await res.json();
+            demoOverlay.splits.push(created);
             setSplits((previous) => [created, ...(previous ?? [])]);
             loadHoldings();
             setNumerator("");
@@ -274,33 +257,17 @@ function PortfolioPage() {
         }
     }
 
-    async function handleDeleteSplit(splitId: string) {
+    function handleDeleteSplit(splitId: string) {
         setTradeError(null);
-        try {
-            const res = await apiFetch(`${TRADES}/splits/${splitId}`, {
-                method: "DELETE",
-            });
-            if (redirectIfUnauthorized(navigate, res)) return;
-            if (!res.ok) {
-                setTradeError(
-                    await errorDetail(res, "could not delete the split"),
-                );
-                return;
-            }
-            setSplits((previous) =>
-                (previous ?? []).filter((split) => split.id !== splitId),
-            );
-            loadHoldings();
-        } catch {
-            setTradeError("server error");
+        if (demoOverlay.splits.some((s) => s.id === splitId)) {
+            demoOverlay.splits = demoOverlay.splits.filter((s) => s.id !== splitId);
+        } else {
+            demoOverlay.deletedSplitIds.push(splitId);
         }
-    }
-
-    async function logout() {
-        setLoggingOut(true);
-        await fetch(`${OAUTH}/logout`, { method: "POST" });
-        setLoggingOut(false);
-        navigate({ to: "/" });
+        setSplits((previous) =>
+            (previous ?? []).filter((split) => split.id !== splitId),
+        );
+        loadHoldings();
     }
 
     if (!account) return <p>account not found</p>;
@@ -509,11 +476,7 @@ function PortfolioPage() {
                     </div>
                 </div>
                 <div className="flex max-h-[80vh] min-h-0 w-full flex-col gap-8">
-                    <AccountCard
-                        email={account.email}
-                        onLogout={logout}
-                        busy={loggingOut}
-                    />
+                    <AccountCard email={account.email} />
                     <div className={`${panelClass} flex min-h-0 flex-col p-6`}>
                         <section className="space-y-3">
                             <div className="flex items-center justify-between">

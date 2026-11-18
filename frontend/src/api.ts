@@ -1,5 +1,6 @@
 import { redirect, type useNavigate } from "@tanstack/react-router";
-import { OAUTH } from "./endpoints";
+import { demoOverlayHeader, DEMO_OVERLAY_HEADER } from "./demoOverlay";
+import { OAUTH, TRADES } from "./endpoints";
 
 type Navigate = ReturnType<typeof useNavigate>;
 
@@ -30,11 +31,16 @@ export async function apiFetch(
     url: string,
     init?: RequestInit,
 ): Promise<Response> {
-    const res = await fetch(url, init);
+    const headers = new Headers(init?.headers);
+    if (url.startsWith(TRADES)) {
+        headers.set(DEMO_OVERLAY_HEADER, demoOverlayHeader());
+    }
+    const request: RequestInit = { ...init, headers };
+    const res = await fetch(url, request);
     if (res.status !== 401) return res;
     const refreshed = await refreshSession();
     if (!refreshed) return res;
-    return fetch(url, init);
+    return fetch(url, request);
 }
 
 export async function getJson<T>(url: string): Promise<JsonResult<T>> {

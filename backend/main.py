@@ -6,6 +6,8 @@ from api import router
 from database import create_db_and_tables
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from routers.yfinance_api import YahooRateLimited
 
 
 @asynccontextmanager
@@ -14,12 +16,21 @@ async def lifespan(app: FastAPI):
     yield
 
 
+def yahoo_rate_limited(request, error: YahooRateLimited) -> JSONResponse:
+    return JSONResponse(
+        {"detail": "too many requests"},
+        status_code=429,
+        headers={"Retry-After": str(error.retry_after)},
+    )
+
+
 app = FastAPI(
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
     openapi_url=None
 )
+app.add_exception_handler(YahooRateLimited, yahoo_rate_limited)
 app.include_router(router)
 cors_origins = [
     origin
