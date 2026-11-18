@@ -30,6 +30,8 @@ def too_many_requests(error: YahooRateLimited) -> HTTPException:
 def quote(symbol: str):
     try:
         return yfinance_api.fetch_historical_data(symbol)
+    except yfinance_api.InvalidSymbol:
+        raise HTTPException(status_code=404, detail="invalid symbol")
     except YahooRateLimited as error:
         raise too_many_requests(error)
     except Exception:

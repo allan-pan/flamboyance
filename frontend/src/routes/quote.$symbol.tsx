@@ -21,6 +21,7 @@ function QuotePage() {
     const [newCandle, setNewCandle] = useState<Candle>();
     const [activeChart, setActiveChart] = useState("main");
     const [quoteError, setQuoteError] = useState<string | null>(null);
+    const [invalidSymbol, setInvalidSymbol] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
 
     const updateCandle = (candle: Candle): void => {
@@ -41,12 +42,17 @@ function QuotePage() {
                 return;
             }
             if (!response.ok) {
-                setQuoteError(
+                if (response.status === 404) {
+                    setInvalidSymbol(true);
+                } else {
+                    setQuoteError(
                     response.status === 429 ? "too many requests" : CONNECT_ERROR,
                 );
+                }
                 return;
             }
             setQuoteError(null);
+            setInvalidSymbol(false);
             const quoteData = await response.json();
             if (activeChart === "main") {
                 const [[candle, volume], price] = quoteData;
@@ -105,7 +111,9 @@ function QuotePage() {
             <CornerLink to="/" side="left">
                 ← home
             </CornerLink>
-            {quoteError ? (
+            {invalidSymbol ? (
+                <span className="text-ctp-red-500">invalid symbol</span>
+            ) : quoteError ? (
                 <span className="text-ctp-red-500">{quoteError}</span>
             ) : candleData.length === 0 ? (
                 "loading..."
