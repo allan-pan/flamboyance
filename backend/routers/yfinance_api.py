@@ -1,7 +1,7 @@
 import asyncio
 import math
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
@@ -16,6 +16,19 @@ class InvalidSymbol(Exception):
     """yfinance has no history for the symbol"""
 
 
+def _latest_price(ticker: yf.Ticker, data: pd.DataFrame) -> float | None:
+    price = ticker.history_metadata.get("regularMarketPrice")
+    if price is None or not math.isfinite(price):
+        if "Close" in data.columns:
+            closes = data["Close"].dropna()
+            price = float(closes.iloc[-1]) if not closes.empty else None
+        else:
+            price = None
+    if price is not None and not math.isfinite(price):
+        return None
+    return price
+
+
 def fetch_historical_data(symbol):
     ticker = yf.Ticker(symbol)
 
@@ -24,11 +37,8 @@ def fetch_historical_data(symbol):
         raise InvalidSymbol(symbol)
     historical_data = historical_data.dropna(subset=["Open", "High", "Low", "Close"])
 
-    last_price = ticker.fast_info.last_price
-    if last_price is not None and math.isnan(last_price):
-        last_price = None
     current_price = {
-        "price": last_price,
+        "price": _latest_price(ticker, historical_data),
         "time": datetime.now(ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S"),
     }
 
@@ -57,7 +67,7 @@ def fetch_intraday_data(symbol):
 
     intraday_data = ticker.history(period="1d", interval="1m", prepost=True)
     current_price = {
-        "price": ticker.fast_info.last_price,
+        "price": _latest_price(ticker, intraday_data),
         "time": datetime.now(ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S"),
     }
 
@@ -187,7 +197,7 @@ class CurrencyUnavailable(Exception):
 
 def listing_currency(symbol):
     try:
-        currency = yf.Ticker(symbol).fast_info.currency
+        currency = yf.Ticker(symbol).history_metadata["currency"]
     except KeyError:
         raise CurrencyUnavailable("invalid symbol")
     except Exception:
@@ -210,7 +220,7 @@ def last_price(symbol: str) -> Decimal:
     if cached is not None and time.monotonic() - cached[0] < PRICE_TTL_SECONDS:
         return cached[1]
     try:
-        price = yf.Ticker(symbol).fast_info.last_price
+        price = yf.Ticker(symbol).history_metadata.get("regularMarketPrice")
     except Exception:
         raise PriceUnavailable("could not connect to yfinance")
     if price is None or not math.isfinite(price):
@@ -218,3 +228,62 @@ def last_price(symbol: str) -> Decimal:
     value = Decimal(str(price))
     _price_cache[symbol] = (time.monotonic(), value)
     return value
+
+
+def last_prices(symbols: Iterable[str]) -> dict[str, Decimal | PriceUnavailable]:
+    now = time.monotonic()
+    results: dict[str, Decimal | PriceUnavailable] = {}
+    missing: list[str] = []
+
+    for symbol in dict.fromkeys(symbols):
+        cached = _price_cache.get(symbol)
+        if cached is not None and now - cached[0] < PRICE_TTL_SECONDS:
+            results[symbol] = cached[1]
+        else:
+            missing.append(symbol)
+
+    if not missing:
+        return results
+
+    if len(missing) == 1:
+        symbol = missing[0]
+        try:
+            results[symbol] = last_price(symbol)
+        except PriceUnavailable as error:
+            results[symbol] = error
+        return results
+
+    try:
+        df = yf.download(
+            missing,
+            period="5d",
+            progress=False,
+            group_by="ticker",
+            auto_adjust=False,
+            threads=2,
+        )
+    except Exception:
+        for symbol in missing:
+            results[symbol] = PriceUnavailable("could not connect to yfinance")
+        return results
+
+    fetched_at = time.monotonic()
+    available = (
+        set(df.columns.get_level_values(0))
+        if df is not None and not df.empty and isinstance(df.columns, pd.MultiIndex)
+        else set()
+    )
+    for symbol in missing:
+        price: float | None = None
+        if symbol in available and "Close" in df[symbol]:
+            closes = df[symbol]["Close"].dropna()
+            if not closes.empty:
+                price = float(closes.iloc[-1])
+        if price is None or not math.isfinite(price):
+            results[symbol] = PriceUnavailable(f"no price for {symbol}")
+        else:
+            value = Decimal(str(price))
+            _price_cache[symbol] = (fetched_at, value)
+            results[symbol] = value
+
+    return results
