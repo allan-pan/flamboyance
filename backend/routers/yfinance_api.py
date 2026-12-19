@@ -1,9 +1,11 @@
 import asyncio
 import math
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
+from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -126,15 +128,20 @@ def is_live(symbol: str) -> bool:
     return state is None or state in LIVE_STATES
 
 
+class Tick(TypedDict):
+    time: float
+    price: float
+
+
 @asynccontextmanager
 async def connect(symbol, on_message):
     def message_handler(trade_data):
-        message = {
-            "time": int(trade_data["time"]) / 1000,
-            "price": float(trade_data["price"]),
-        }
-        if trade_data:
-            on_message(message)
+        on_message(
+            {
+                "time": int(trade_data["time"]) / 1000,
+                "price": float(trade_data["price"]),
+            }
+        )
 
     async with yf.AsyncWebSocket() as websocket:
         await websocket.subscribe(symbol)
@@ -154,68 +161,24 @@ async def connect(symbol, on_message):
                 pass
 
 
-async def fetch_price(symbol):
-    last_price = None
-    current_price = None
+async def stream_ticks(symbol: str) -> AsyncIterator[Tick]:
+    queue: asyncio.Queue[Tick | None] = asyncio.Queue()
 
-    def on_message(message):
-        nonlocal current_price
-        current_price = {
-            k: (
-                datetime.fromtimestamp(message[k], ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S")
-                if k == "time"
-                else message[k]
-            )
-            for k in ["time", "price"]
-            if k in message
-        }
-
-    async with connect(symbol, on_message) as listener:
-        last_activity = time.monotonic()
+    async with connect(symbol, queue.put_nowait) as listener:
+        listener.add_done_callback(lambda _: queue.put_nowait(None))
         while True:
-            if current_price is not None and current_price != last_price:
-                last_price = current_price
-                last_activity = time.monotonic()
-                yield current_price
-            if listener.done():
-                listener.result()
-                return
-            if time.monotonic() - last_activity >= QUIET_SECONDS:
-                last_activity = time.monotonic()
+            try:
+                tick = await asyncio.wait_for(queue.get(), timeout=QUIET_SECONDS)
+            except TimeoutError:
                 if not await asyncio.to_thread(is_live, symbol):
                     return
+                continue
 
-            await asyncio.sleep(1)
-
-
-async def fetch_idcandle(symbol):
-    last_price = None
-    current_price = None
-
-    def on_message(message):
-        nonlocal current_price
-        current_price = {
-            k: (int(message[k]) if k == "time" else message[k])
-            for k in ["time", "price"]
-            if k in message
-        }
-
-    async with connect(symbol, on_message) as listener:
-        last_activity = time.monotonic()
-        while True:
-            if current_price is not None and current_price != last_price:
-                last_price = current_price
-                last_activity = time.monotonic()
-                yield current_price
-            if listener.done():
+            if tick is None:
                 listener.result()
                 return
-            if time.monotonic() - last_activity >= QUIET_SECONDS:
-                last_activity = time.monotonic()
-                if not await asyncio.to_thread(is_live, symbol):
-                    return
 
-            await asyncio.sleep(1)
+            yield tick
 
 
 class CurrencyUnavailable(Exception):
