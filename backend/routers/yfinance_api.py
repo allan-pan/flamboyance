@@ -1,6 +1,7 @@
 import asyncio
 import math
 import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -118,24 +119,60 @@ def parse_intraday_data(intraday_data):
 LIVE_STATES = {"PREPRE", "PRE", "REGULAR", "POST", "POSTPOST"}
 STATE_TTL_SECONDS = 60
 QUIET_SECONDS = 300
-_state_cache: dict[str, tuple[float, str]] = {}
+CACHE_MAX_SIZE = 512
+_state_cache: OrderedDict[str, tuple[float, str]] = OrderedDict()
+
+
+def _cache_get[T](
+    cache: OrderedDict[str, tuple[float, T]],
+    key: str,
+    ttl: float,
+    now: float | None = None,
+) -> T | None:
+    cached = cache.get(key)
+    if cached is None:
+        return None
+    if (time.monotonic() if now is None else now) - cached[0] >= ttl:
+        cache.pop(key, None)
+        return None
+    cache.move_to_end(key)
+    return cached[1]
+
+
+def _cache_set[T](
+    cache: OrderedDict[str, tuple[float, T]],
+    key: str,
+    value: T,
+    now: float | None = None,
+    max_size: int = CACHE_MAX_SIZE,
+) -> None:
+    cache[key] = (time.monotonic() if now is None else now, value)
+    cache.move_to_end(key)
+    while len(cache) > max_size:
+        cache.popitem(last=False)
+
+
+class MarketStateUnavailable(Exception):
+    """could not determine market state"""
 
 
 def market_state(symbol: str) -> str | None:
-    cached = _state_cache.get(symbol)
-    if cached is not None and time.monotonic() - cached[0] < STATE_TTL_SECONDS:
-        return cached[1]
+    cached = _cache_get(_state_cache, symbol, STATE_TTL_SECONDS)
+    if cached is not None:
+        return cached
     try:
         state = yf.Ticker(symbol).info.get("marketState") or "CLOSED"
     except Exception:
         return None
-    _state_cache[symbol] = (time.monotonic(), state)
+    _cache_set(_state_cache, symbol, state)
     return state
 
 
 def is_live(symbol: str) -> bool:
     state = market_state(symbol)
-    return state is None or state in LIVE_STATES
+    if state is None:
+        raise MarketStateUnavailable("could not connect to yfinance")
+    return state in LIVE_STATES
 
 
 class Tick(TypedDict):
@@ -208,7 +245,7 @@ def listing_currency(symbol):
 
 
 PRICE_TTL_SECONDS = 60
-_price_cache: dict[str, tuple[float, Decimal]] = {}
+_price_cache: OrderedDict[str, tuple[float, Decimal]] = OrderedDict()
 
 
 class PriceUnavailable(Exception):
@@ -216,9 +253,9 @@ class PriceUnavailable(Exception):
 
 
 def last_price(symbol: str) -> Decimal:
-    cached = _price_cache.get(symbol)
-    if cached is not None and time.monotonic() - cached[0] < PRICE_TTL_SECONDS:
-        return cached[1]
+    cached = _cache_get(_price_cache, symbol, PRICE_TTL_SECONDS)
+    if cached is not None:
+        return cached
     try:
         price = yf.Ticker(symbol).history_metadata.get("regularMarketPrice")
     except Exception:
@@ -226,7 +263,7 @@ def last_price(symbol: str) -> Decimal:
     if price is None or not math.isfinite(price):
         raise PriceUnavailable(f"no price for {symbol}")
     value = Decimal(str(price))
-    _price_cache[symbol] = (time.monotonic(), value)
+    _cache_set(_price_cache, symbol, value)
     return value
 
 
@@ -236,9 +273,9 @@ def last_prices(symbols: Iterable[str]) -> dict[str, Decimal | PriceUnavailable]
     missing: list[str] = []
 
     for symbol in dict.fromkeys(symbols):
-        cached = _price_cache.get(symbol)
-        if cached is not None and now - cached[0] < PRICE_TTL_SECONDS:
-            results[symbol] = cached[1]
+        cached = _cache_get(_price_cache, symbol, PRICE_TTL_SECONDS, now=now)
+        if cached is not None:
+            results[symbol] = cached
         else:
             missing.append(symbol)
 
@@ -283,7 +320,7 @@ def last_prices(symbols: Iterable[str]) -> dict[str, Decimal | PriceUnavailable]
             results[symbol] = PriceUnavailable(f"no price for {symbol}")
         else:
             value = Decimal(str(price))
-            _price_cache[symbol] = (fetched_at, value)
+            _cache_set(_price_cache, symbol, value, now=fetched_at)
             results[symbol] = value
 
     return results
