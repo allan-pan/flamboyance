@@ -75,6 +75,12 @@ const COLORS = [
     "#74c7ec",
 ];
 
+const formatNum = (value: number, decimals = 2): string =>
+    new Intl.NumberFormat("en-CA", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+    }).format(value);
+
 function today(): string {
     return new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto", })
 }
@@ -94,8 +100,8 @@ function AccountCard({
     busy: boolean;
 }) {
     return (
-        <div className={`${panelClass} shrink-0 w-full px-6 py-4 flex items-center justify-between gap-4`}>
-            <div className="flex min-w-0 items-center gap-3">
+        <div className={`${panelClass} order-first lg:order-none shrink-0 w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-3 sm:gap-4`}>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
                 <h1 className={`${sectionTitleClass} shrink-0`}>portfolio</h1>
                 <p className="min-w-0 truncate text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1 rounded-full border border-ctp-surface1">
                     {email}
@@ -345,16 +351,16 @@ function PortfolioPage() {
     );
 
     return (
-        <div className="flex min-h-screen flex-col items-center px-4 pt-30 text-ctp-text">
+        <div className="flex min-h-screen flex-col items-center px-4 pt-16 pb-8 lg:pt-30 text-ctp-text">
             <CornerLink to="/acb" side="right">
                 acb →
             </CornerLink>
             <CornerLink to="/" side="left">
                 ← home
             </CornerLink>
-            <div className="flex w-full max-w-7xl items-start gap-5">
-                <div className="flex max-h-[80vh] min-h-0 flex-col gap-5">
-                    <div className={`${panelClass} flex w-[40vh] min-w-[360px] h-[40vh] min-h-[340px] shrink-0 flex-col relative p-6`}>
+            <div className="flex w-full max-w-7xl flex-col items-start gap-5 lg:flex-row">
+                <div className="flex w-full min-h-0 flex-col gap-5 lg:w-[40vh] lg:min-w-[360px] lg:shrink-0 lg:max-h-[80vh]">
+                    <div className={`${panelClass} relative flex h-[300px] w-full shrink-0 flex-col p-6 sm:h-[340px] lg:h-[40vh] lg:min-h-[340px]`}>
                         <h2 className={`mb-2 shrink-0 ${sectionTitleClass}`}>
                             holdings
                         </h2>
@@ -535,7 +541,7 @@ function PortfolioPage() {
                             )
                         )}
                     </div>
-                    <div className={`${panelClass} flex min-h-0 flex-col px-8 pt-2 pb-6`}>
+                    <div className={`${panelClass} flex min-h-0 flex-col px-4 sm:px-6 pt-2 pb-6`}>
                         <h2 className={`${sectionTitleClass} pt-4`}>
                             performance
                         </h2>
@@ -544,12 +550,12 @@ function PortfolioPage() {
                                 {holdingsError}; showing previous data
                             </p>
                         )}
-                        <div className={`min-h-0 ${scrollAreaClass}`}>
-                            <table className={tableClass}>
+                        <div className={`min-h-0 overflow-x-auto ${scrollAreaClass}`}>
+                            <table className={`${tableClass} whitespace-nowrap tabular-nums [&_th]:px-2 [&_td]:px-2 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0`}>
                                 <thead className="sticky top-0 bg-ctp-mantle">
                                     <tr className="border-b border-ctp-surface1">
                                         <th className="py-2">symbol</th>
-                                        <th>shares</th>
+                                        <th className="text-right">shares</th>
                                         <th className="text-right">value</th>
                                         <th className="text-right">
                                             performance
@@ -563,26 +569,28 @@ function PortfolioPage() {
                                             className="border-b border-ctp-surface0 last:border-b-0 "
                                         >
                                             <td className="py-2">{h.symbol}</td>
-                                            <td>
-                                                {Number(h.shares).toFixed(4)}
+                                            <td className="text-right">
+                                                {formatNum(Number(h.shares), 4)}
                                             </td>
                                             <td className="text-right">
                                                 {h.market_value_cad == null
                                                     ? "—"
-                                                    : Number(
-                                                          h.market_value_cad,
-                                                      ).toFixed(2)}
+                                                    : formatNum(
+                                                          Number(
+                                                              h.market_value_cad,
+                                                          ),
+                                                      )}
                                             </td>
                                             <td
                                                 className={`text-right ${h.gain_cad == null ? "" : gainTextClass(Number(h.gain_cad))}`}
                                             >
                                                 {h.gain_cad == null
                                                     ? ""
-                                                    : `${Number(h.gain_cad) > 0 ? "+" : ""}${h.gain_cad} (${
+                                                    : `${Number(h.gain_cad) > 0 ? "+" : ""}${formatNum(Number(h.gain_cad))} (${
                                                           Number(h.gain_pct) > 0
                                                               ? "+"
                                                               : ""
-                                                      }${h.gain_pct}%)`}
+                                                      }${formatNum(Number(h.gain_pct))}%)`}
                                             </td>
                                         </tr>
                                     ))}
@@ -591,13 +599,13 @@ function PortfolioPage() {
                         </div>
                     </div>
                 </div>
-                <div className="flex max-h-[80vh] min-h-0 w-full flex-col gap-5">
+                <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:min-h-0 lg:flex-col lg:gap-5 lg:max-h-[80vh]">
                     <AccountCard
                         email={account.email}
                         onLogout={logout}
                         busy={loggingOut}
                     />
-                    <section className={`${panelClass} shrink-0 p-6 space-y-3`}>
+                    <section className={`${panelClass} w-full shrink-0 p-4 sm:p-6 space-y-3`}>
                             <div className="flex items-center justify-between">
                                 <h2 className={sectionTitleClass}>
                                     {mode === "trade" ? "add a trade" : "add a split"}
@@ -616,7 +624,7 @@ function PortfolioPage() {
                             {mode === "trade" ? (
                             <form
                                 onSubmit={handleAddTrade}
-                                className="grid grid-cols-2 gap-3"
+                                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                             >
                                 <input
                                     placeholder="symbol"
@@ -682,7 +690,7 @@ function PortfolioPage() {
                                 <button
                                     type="submit"
                                     disabled={submitting}
-                                    className={`${primaryButtonClass} col-span-2 py-2`}
+                                    className={`${primaryButtonClass} sm:col-span-2 py-2`}
                                 >
                                     {submitting ? "adding…" : "add trade"}
                                 </button>
@@ -690,7 +698,7 @@ function PortfolioPage() {
                             ) : (
                             <form
                                 onSubmit={handleAddSplit}
-                                className="grid grid-cols-2 gap-3"
+                                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                             >
                                 <input
                                     placeholder="symbol"
@@ -737,7 +745,7 @@ function PortfolioPage() {
                                 <button
                                     type="submit"
                                     disabled={submitting}
-                                    className={`${primaryButtonClass} col-span-2 py-2`}
+                                    className={`${primaryButtonClass} sm:col-span-2 py-2`}
                                 >
                                     {submitting ? "adding…" : "add split"}
                                 </button>
@@ -747,7 +755,7 @@ function PortfolioPage() {
                                 <p className={errorTextClass}>{tradeError}</p>
                             )}
                     </section>
-                    <section className={`${panelClass} flex min-h-0 flex-col p-6`}>
+                    <section className={`${panelClass} flex w-full min-h-0 flex-col p-4 sm:p-6`}>
                         <h2 className={sectionTitleClass}>
                             trades
                         </h2>
@@ -762,8 +770,8 @@ function PortfolioPage() {
                                     no trades yet
                                 </p>
                             ) : null}
-                            <div className={`min-h-0 ${scrollAreaClass}`}>
-                                <table className={tableClass}>
+                            <div className={`min-h-0 overflow-x-auto ${scrollAreaClass}`}>
+                                <table className={`${tableClass} whitespace-nowrap tabular-nums [&_th]:px-2 [&_td]:px-2 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0`}>
                                     <thead className="sticky top-0 bg-ctp-mantle">
                                         <tr className="border-b border-ctp-surface1">
                                             <th className="py-2">date</th>
@@ -838,17 +846,18 @@ function PortfolioPage() {
                                                     {t.trade}
                                                 </td>
                                                 <td className="text-right">
-                                                    {Number(t.quantity).toFixed(
+                                                    {formatNum(
+                                                        Number(t.quantity),
                                                         4,
                                                     )}
                                                 </td>
                                                 <td className="text-right">
-                                                    {Number(t.price).toFixed(2)}
+                                                    {formatNum(Number(t.price))}
                                                 </td>
                                                 <td className="text-right">
-                                                    {Number(
-                                                        t.commission,
-                                                    ).toFixed(2)}
+                                                    {formatNum(
+                                                        Number(t.commission),
+                                                    )}
                                                 </td>
                                                 <td className="text-right">
                                                     {t.currency}
