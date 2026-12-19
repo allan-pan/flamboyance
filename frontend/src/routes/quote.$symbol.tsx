@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import MainChart from "../mainChart";
-import IntradayChart from "../intradayChart";
+import StockChart from "../StockChart";
 import type { Candle, Volume, Price } from "../types";
 import { BASE } from "../endpoints";
 import { CornerLink } from "../CornerLink";
@@ -142,7 +141,8 @@ function QuoteView({ symbol }: { symbol: string }) {
             ) : quote.kind === "loading" ? (
                 "loading..."
             ) : quote.kind === "main" ? (
-                <MainChart
+                <StockChart
+                    mode="main"
                     priceData={priceData}
                     symbol={symbol}
                     candleData={quote.candles}
@@ -151,7 +151,8 @@ function QuoteView({ symbol }: { symbol: string }) {
                     notice={notice}
                 />
             ) : (
-                <IntradayChart
+                <StockChart
+                    mode="intraday"
                     priceData={priceData}
                     symbol={symbol}
                     candleData={quote.candles}
