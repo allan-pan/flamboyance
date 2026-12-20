@@ -1,7 +1,9 @@
 import asyncio
 import time
 from collections.abc import AsyncIterable
+from datetime import datetime
 from typing import TypedDict
+from zoneinfo import ZoneInfo
 
 from auth import router as auth_router
 from fastapi import APIRouter, HTTPException, status
@@ -16,6 +18,7 @@ router.include_router(auth_router)
 router.include_router(trade_router)
 
 UNAVAILABLE_MESSAGE = "could not connect to yfinance"
+TORONTO_TZ = ZoneInfo("America/Toronto")
 
 
 def too_many_requests(error: YahooRateLimited) -> HTTPException:
@@ -79,8 +82,13 @@ async def price(symbol: str) -> AsyncIterable[ServerSentEvent]:
         return
     try:
         async with asyncio.timeout(yfinance_api.STREAM_SECONDS):
-            async for item in yfinance_api.fetch_price(symbol):
-                yield ServerSentEvent(data=Price(**item))
+            async for tick in yfinance_api.stream_ticks(symbol):
+                formatted_time = datetime.fromtimestamp(
+                    tick["time"], TORONTO_TZ
+                ).strftime("%B %d at %H:%M:%S")
+                yield ServerSentEvent(
+                    data=Price(time=formatted_time, price=tick["price"])
+                )
     except TimeoutError:
         pass
     except YahooRateLimited:
@@ -116,9 +124,9 @@ async def idcandles(symbol: str) -> AsyncIterable[ServerSentEvent]:
 
     try:
         async with asyncio.timeout(yfinance_api.STREAM_SECONDS):
-            async for message in yfinance_api.fetch_idcandle(symbol):
-                minute_key = (int(message["time"]) // 60) * 60
-                price = message["price"]
+            async for tick in yfinance_api.stream_ticks(symbol):
+                minute_key = (int(tick["time"]) // 60) * 60
+                price = tick["price"]
 
                 if minute_key < current_minute_key:
                     continue

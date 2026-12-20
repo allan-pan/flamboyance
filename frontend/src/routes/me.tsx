@@ -10,7 +10,6 @@ import {
     errorTextClass,
     fieldClass,
     gainTextClass,
-    pageTitleClass,
     panelClass,
     primaryButtonClass,
     scrollAreaClass,
@@ -77,6 +76,12 @@ const COLORS = [
     "#74c7ec",
 ];
 
+const formatNum = (value: number, decimals = 2): string =>
+    new Intl.NumberFormat("en-CA", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+    }).format(value);
+
 function today(): string {
     return new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto", })
 }
@@ -88,14 +93,16 @@ async function errorDetail(res: Response, fallback: string): Promise<string> {
 
 function AccountCard({ email }: { email: string }) {
     return (
-        <div className={`${panelClass} shrink-0 w-full p-6 flex flex-col items-center text-center space-y-4`}>
-            <h1 className={pageTitleClass}>portfolio</h1>
-            <p className="text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1.5 rounded-full border border-ctp-surface1">
-                {email}
-            </p>
+        <div className={`${panelClass} order-first lg:order-none shrink-0 w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-3 sm:gap-4`}>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+                <h1 className={`${sectionTitleClass} shrink-0`}>portfolio</h1>
+                <p className="min-w-0 truncate text-sm font-medium text-ctp-subtext1 bg-ctp-base px-3 py-1 rounded-full border border-ctp-surface1">
+                    {email}
+                </p>
+            </div>
             <button
                 disabled
-                className={`${primaryButtonClass} w-full py-2 cursor-not-allowed opacity-50`}
+                className={`${primaryButtonClass} shrink-0 px-4 py-1.5 cursor-not-allowed opacity-50`}
             >
                 log out
             </button>
@@ -272,13 +279,25 @@ function PortfolioPage() {
 
     if (!account) return <p>account not found</p>;
 
+    const cadFormat = new Intl.NumberFormat("en-CA", {
+        style: "currency",
+        currency: "CAD",
+        maximumFractionDigits: 2,
+    });
     const loadedHoldings = holdings ?? [];
     const pieData = loadedHoldings
         .filter((h) => h.market_value_cad !== null)
         .map((h) => ({
             id: h.symbol,
             value: Number(h.weight_pct),
+            amount: Number(h.market_value_cad),
         }));
+    const totalValueCad = loadedHoldings.reduce(
+        (sum, h) =>
+            sum + (h.market_value_cad !== null ? Number(h.market_value_cad) : 0),
+        0,
+    );
+    const formattedTotal = cadFormat.format(totalValueCad);
 
     const unpriced = loadedHoldings
         .filter((holding) => holding.market_value_cad === null)
@@ -299,17 +318,17 @@ function PortfolioPage() {
     );
 
     return (
-        <div className="flex min-h-screen flex-col items-center px-4 pt-30 text-ctp-text">
+        <div className="flex min-h-screen flex-col items-center px-4 pt-16 pb-8 lg:pt-30 text-ctp-text">
             <CornerLink to="/acb" side="right">
                 acb →
             </CornerLink>
             <CornerLink to="/" side="left">
                 ← home
             </CornerLink>
-            <div className="flex w-full max-w-7xl items-start gap-8">
-                <div className="flex max-h-[80vh] min-h-0 flex-col gap-8">
-                    <div className={`${panelClass} w-[40vh] h-[40vh] shrink-0 relative p-6`}>
-                        <h2 className={`mb-4 ${sectionTitleClass}`}>
+            <div className="flex w-full max-w-7xl flex-col items-start gap-5 lg:flex-row">
+                <div className="flex w-full min-h-0 flex-col gap-5 lg:w-[40vh] lg:min-w-[360px] lg:shrink-0 lg:max-h-[80vh]">
+                    <div className={`${panelClass} relative flex h-[300px] w-full shrink-0 flex-col p-6 sm:h-[340px] lg:h-[40vh] lg:min-h-[340px]`}>
+                        <h2 className={`mb-2 shrink-0 ${sectionTitleClass}`}>
                             holdings
                         </h2>
                         {holdingsLoading && holdings === null ? (
@@ -319,85 +338,155 @@ function PortfolioPage() {
                         ) : loadedHoldings.length === 0 ? (
                             <p className="text-ctp-subtext1">nothing held</p>
                         ) : pieData.length === 0 ? null : (
-                            <ResponsivePie
-                                data={pieData}
-                                colors={COLORS}
-                                valueFormat={(value) => `${value}%`}
-                                margin={{
-                                    top: 40,
-                                    right: 100,
-                                    bottom: 100,
-                                    left: 100,
-                                }}
-                                innerRadius={0.5}
-                                padAngle={0.6}
-                                cornerRadius={2}
-                                activeOuterRadiusOffset={8}
-
-                                sortByValue={true}
-                                enableArcLabels={false}
-
-                                enableArcLinkLabels={true}
-                                arcLinkLabelsSkipAngle={10}
-                                arcLinkLabelsTextColor="#CDD6F4"
-                                arcLinkLabelsThickness={2}
-                                arcLinkLabelsColor={{ from: "color" }}
-
-                                arcLinkLabel={(d) =>
-                                    `${d.id}|${Number(d.value)}%`
-                                }
-                                arcLinkLabelComponent={(d) => {
-                                    const parts = d.label.split("|");
-                                    return (
-                                        <animated.g opacity={d.style.opacity}>
-                                            <animated.path
-                                                fill="none"
-                                                stroke={d.style.linkColor}
-                                                strokeWidth={d.style.thickness}
-                                                d={d.style.path}
-                                            />
-                                            <animated.text
-                                                transform={d.style.textPosition}
-                                                textAnchor={d.style.textAnchor}
-                                                dominantBaseline="central"
-                                                style={{
-                                                    fontSize: "12px",
-                                                    fill: "#CDD6F4",
-                                                    fontWeight: 600,
-                                                }}
-                                            >
-                                                <tspan x={0} dy="-6">
-                                                    {parts[0]}
-                                                </tspan>
-                                                <tspan
-                                                    x={0}
-                                                    dy="16"
-                                                    fill="#999999"
-                                                    fontSize="11px"
-                                                    fontWeight={400}
+                            <div className="min-h-0 flex-1">
+                                <ResponsivePie
+                                    data={pieData}
+                                    colors={COLORS}
+                                    valueFormat={(value) => `${value}%`}
+                                    margin={{
+                                        top: 24,
+                                        right: 72,
+                                        bottom: 24,
+                                        left: 72,
+                                    }}
+                                    innerRadius={0.58}
+                                    padAngle={0.6}
+                                    cornerRadius={2}
+                                    activeOuterRadiusOffset={8}
+                                    layers={[
+                                        "arcs",
+                                        "arcLabels",
+                                        "arcLinkLabels",
+                                        "legends",
+                                        ({ centerX, centerY, innerRadius }) => {
+                                            const valueSize = Math.max(
+                                                10,
+                                                Math.min(
+                                                    18,
+                                                    (innerRadius * 1.7) /
+                                                        (Math.max(
+                                                            formattedTotal.length,
+                                                            6,
+                                                        ) *
+                                                            0.62),
+                                                ),
+                                            );
+                                            const labelSize = Math.max(
+                                                9,
+                                                Math.round(valueSize * 0.72),
+                                            );
+                                            return (
+                                                <text
+                                                    key="center-total"
+                                                    x={centerX}
+                                                    y={centerY}
+                                                    textAnchor="middle"
+                                                    dominantBaseline="central"
+                                                    style={{
+                                                        pointerEvents: "none",
+                                                    }}
                                                 >
-                                                    {parts[1]}
-                                                </tspan>
-                                            </animated.text>
-                                        </animated.g>
-                                    );
-                                }}
-                                arcLabelsSkipAngle={10}
-                                arcLabelsTextColor={{
-                                    from: "color",
-                                    modifiers: [["darker", 2]],
-                                }}
-
-                                theme={{
-                                    tooltip: {
-                                        container: {
-                                            background: "#11111B",
-                                            color: "#CDD6F4",
-                                            fontSize: "12px",
+                                                    <tspan
+                                                        x={centerX}
+                                                        dy="-0.4em"
+                                                        fill="#CDD6F4"
+                                                        fontSize={`${valueSize}px`}
+                                                        fontWeight={600}
+                                                    >
+                                                        {formattedTotal}
+                                                    </tspan>
+                                                    <tspan
+                                                        x={centerX}
+                                                        dy="1.4em"
+                                                        fill="#a6adc8"
+                                                        fontSize={`${labelSize}px`}
+                                                        fontWeight={400}
+                                                    >
+                                                        CAD
+                                                    </tspan>
+                                                </text>
+                                            );
                                         },
-                                    },
-                                }}
-                            />
+                                    ]}
+                                    sortByValue={true}
+                                    enableArcLabels={false}
+                                    enableArcLinkLabels={true}
+                                    arcLinkLabelsSkipAngle={10}
+                                    arcLinkLabelsDiagonalLength={10}
+                                    arcLinkLabelsStraightLength={10}
+                                    arcLinkLabelsTextOffset={4}
+                                    arcLinkLabelsTextColor="#CDD6F4"
+                                    arcLinkLabelsThickness={2}
+                                    arcLinkLabelsColor={{ from: "color" }}
+                                    arcLinkLabel={(d) =>
+                                        `${d.id}|${Number(d.value)}%`
+                                    }
+                                    arcLinkLabelComponent={(d) => {
+                                        const parts = d.label.split("|");
+                                        return (
+                                            <animated.g
+                                                opacity={d.style.opacity}
+                                            >
+                                                <animated.path
+                                                    fill="none"
+                                                    stroke={d.style.linkColor}
+                                                    strokeWidth={
+                                                        d.style.thickness
+                                                    }
+                                                    d={d.style.path}
+                                                />
+                                                <animated.text
+                                                    transform={
+                                                        d.style.textPosition
+                                                    }
+                                                    textAnchor={
+                                                        d.style.textAnchor
+                                                    }
+                                                    dominantBaseline="central"
+                                                    style={{
+                                                        fontSize: "12px",
+                                                        fill: "#CDD6F4",
+                                                        fontWeight: 600,
+                                                    }}
+                                                >
+                                                    <tspan x={0} dy="-6">
+                                                        {parts[0]}
+                                                    </tspan>
+                                                    <tspan
+                                                        x={0}
+                                                        dy="15"
+                                                        fill="#999999"
+                                                        fontSize="11px"
+                                                        fontWeight={400}
+                                                    >
+                                                        {parts[1]}
+                                                    </tspan>
+                                                </animated.text>
+                                            </animated.g>
+                                        );
+                                    }}
+                                    tooltip={({ datum }) => (
+                                        <div className="flex items-center gap-2 whitespace-nowrap rounded-md border border-ctp-surface0 bg-ctp-crust px-2.5 py-1.5 text-xs text-ctp-text shadow-lg">
+                                            <span
+                                                className="inline-block h-2.5 w-2.5 shrink-0 rounded-xs"
+                                                style={{
+                                                    backgroundColor:
+                                                        datum.color,
+                                                }}
+                                            />
+                                            <span className="font-semibold">
+                                                {datum.id}
+                                            </span>
+                                            <span className="text-ctp-subtext1">
+                                                {cadFormat.format(
+                                                    datum.data.amount,
+                                                )}{" "}
+                                                ({datum.value}%)
+                                            </span>
+                                        </div>
+                                    )}
+                                />
+                            </div>
                         )}
                         {unpriced.length > 0 &&
                         priceUnavailable &&
@@ -419,7 +508,7 @@ function PortfolioPage() {
                             )
                         )}
                     </div>
-                    <div className={`${panelClass} flex min-h-0 flex-col px-8 pt-2 pb-6`}>
+                    <div className={`${panelClass} flex min-h-0 flex-col px-4 sm:px-6 pt-2 pb-6`}>
                         <h2 className={`${sectionTitleClass} pt-4`}>
                             performance
                         </h2>
@@ -428,12 +517,12 @@ function PortfolioPage() {
                                 {holdingsError}; showing previous data
                             </p>
                         )}
-                        <div className={`min-h-0 ${scrollAreaClass}`}>
-                            <table className={tableClass}>
+                        <div className={`min-h-0 overflow-x-auto ${scrollAreaClass}`}>
+                            <table className={`${tableClass} whitespace-nowrap tabular-nums [&_th]:px-2 [&_td]:px-2 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0`}>
                                 <thead className="sticky top-0 bg-ctp-mantle">
                                     <tr className="border-b border-ctp-surface1">
                                         <th className="py-2">symbol</th>
-                                        <th>shares</th>
+                                        <th className="text-right">shares</th>
                                         <th className="text-right">value</th>
                                         <th className="text-right">
                                             performance
@@ -447,26 +536,28 @@ function PortfolioPage() {
                                             className="border-b border-ctp-surface0 last:border-b-0 "
                                         >
                                             <td className="py-2">{h.symbol}</td>
-                                            <td>
-                                                {Number(h.shares).toFixed(4)}
+                                            <td className="text-right">
+                                                {formatNum(Number(h.shares), 4)}
                                             </td>
                                             <td className="text-right">
                                                 {h.market_value_cad == null
                                                     ? "—"
-                                                    : Number(
-                                                          h.market_value_cad,
-                                                      ).toFixed(2)}
+                                                    : formatNum(
+                                                          Number(
+                                                              h.market_value_cad,
+                                                          ),
+                                                      )}
                                             </td>
                                             <td
                                                 className={`text-right ${h.gain_cad == null ? "" : gainTextClass(Number(h.gain_cad))}`}
                                             >
                                                 {h.gain_cad == null
                                                     ? ""
-                                                    : `${Number(h.gain_cad) > 0 ? "+" : ""}${h.gain_cad} (${
+                                                    : `${Number(h.gain_cad) > 0 ? "+" : ""}${formatNum(Number(h.gain_cad))} (${
                                                           Number(h.gain_pct) > 0
                                                               ? "+"
                                                               : ""
-                                                      }${h.gain_pct}%)`}
+                                                      }${formatNum(Number(h.gain_pct))}%)`}
                                             </td>
                                         </tr>
                                     ))}
@@ -475,10 +566,9 @@ function PortfolioPage() {
                         </div>
                     </div>
                 </div>
-                <div className="flex max-h-[80vh] min-h-0 w-full flex-col gap-8">
+                <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:min-h-0 lg:flex-col lg:gap-5 lg:max-h-[80vh]">
                     <AccountCard email={account.email} />
-                    <div className={`${panelClass} flex min-h-0 flex-col p-6`}>
-                        <section className="space-y-3">
+                    <section className={`${panelClass} w-full shrink-0 p-4 sm:p-6 space-y-3`}>
                             <div className="flex items-center justify-between">
                                 <h2 className={sectionTitleClass}>
                                     {mode === "trade" ? "add a trade" : "add a split"}
@@ -497,7 +587,7 @@ function PortfolioPage() {
                             {mode === "trade" ? (
                             <form
                                 onSubmit={handleAddTrade}
-                                className="grid grid-cols-2 gap-3"
+                                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                             >
                                 <input
                                     placeholder="symbol"
@@ -563,7 +653,7 @@ function PortfolioPage() {
                                 <button
                                     type="submit"
                                     disabled={submitting}
-                                    className={`${primaryButtonClass} col-span-2 py-2`}
+                                    className={`${primaryButtonClass} sm:col-span-2 py-2`}
                                 >
                                     {submitting ? "adding…" : "add trade"}
                                 </button>
@@ -571,7 +661,7 @@ function PortfolioPage() {
                             ) : (
                             <form
                                 onSubmit={handleAddSplit}
-                                className="grid grid-cols-2 gap-3"
+                                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                             >
                                 <input
                                     placeholder="symbol"
@@ -618,7 +708,7 @@ function PortfolioPage() {
                                 <button
                                     type="submit"
                                     disabled={submitting}
-                                    className={`${primaryButtonClass} col-span-2 py-2`}
+                                    className={`${primaryButtonClass} sm:col-span-2 py-2`}
                                 >
                                     {submitting ? "adding…" : "add split"}
                                 </button>
@@ -627,11 +717,11 @@ function PortfolioPage() {
                             {tradeError && (
                                 <p className={errorTextClass}>{tradeError}</p>
                             )}
-                        </section>
-                        <section className="flex min-h-0 flex-col">
-                            <h2 className={`${sectionTitleClass} pt-4`}>
-                                trades
-                            </h2>
+                    </section>
+                    <section className={`${panelClass} flex w-full min-h-0 flex-col p-4 sm:p-6`}>
+                        <h2 className={sectionTitleClass}>
+                            trades
+                        </h2>
                             {tradesLoadError && trades === null ? (
                                 <p className={errorTextClass}>
                                     {tradesLoadError}
@@ -643,8 +733,8 @@ function PortfolioPage() {
                                     no trades yet
                                 </p>
                             ) : null}
-                            <div className={`min-h-0 ${scrollAreaClass}`}>
-                                <table className={tableClass}>
+                            <div className={`min-h-0 overflow-x-auto ${scrollAreaClass}`}>
+                                <table className={`${tableClass} whitespace-nowrap tabular-nums [&_th]:px-2 [&_td]:px-2 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0`}>
                                     <thead className="sticky top-0 bg-ctp-mantle">
                                         <tr className="border-b border-ctp-surface1">
                                             <th className="py-2">date</th>
@@ -719,17 +809,18 @@ function PortfolioPage() {
                                                     {t.trade}
                                                 </td>
                                                 <td className="text-right">
-                                                    {Number(t.quantity).toFixed(
+                                                    {formatNum(
+                                                        Number(t.quantity),
                                                         4,
                                                     )}
                                                 </td>
                                                 <td className="text-right">
-                                                    {Number(t.price).toFixed(2)}
+                                                    {formatNum(Number(t.price))}
                                                 </td>
                                                 <td className="text-right">
-                                                    {Number(
-                                                        t.commission,
-                                                    ).toFixed(2)}
+                                                    {formatNum(
+                                                        Number(t.commission),
+                                                    )}
                                                 </td>
                                                 <td className="text-right">
                                                     {t.currency}
@@ -752,8 +843,7 @@ function PortfolioPage() {
                                     </tbody>
                                 </table>
                             </div>
-                        </section>
-                    </div>
+                    </section>
                 </div>
             </div>
         </div>

@@ -3,10 +3,12 @@ import math
 import os
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
+from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -45,6 +47,19 @@ class InvalidSymbol(Exception):
     """yfinance has no history for the symbol"""
 
 
+def _latest_price(ticker: yf.Ticker, data: pd.DataFrame) -> float | None:
+    price = ticker.history_metadata.get("regularMarketPrice")
+    if price is None or not math.isfinite(price):
+        if "Close" in data.columns:
+            closes = data["Close"].dropna()
+            price = float(closes.iloc[-1]) if not closes.empty else None
+        else:
+            price = None
+    if price is not None and not math.isfinite(price):
+        return None
+    return price
+
+
 def fetch_historical_data(symbol):
     spend_yahoo_call()
     ticker = yf.Ticker(symbol)
@@ -54,11 +69,8 @@ def fetch_historical_data(symbol):
         raise InvalidSymbol(symbol)
     historical_data = historical_data.dropna(subset=["Open", "High", "Low", "Close"])
 
-    last_price = ticker.fast_info.last_price
-    if last_price is not None and math.isnan(last_price):
-        last_price = None
     current_price = {
-        "price": last_price,
+        "price": _latest_price(ticker, historical_data),
         "time": datetime.now(ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S"),
     }
 
@@ -88,7 +100,7 @@ def fetch_intraday_data(symbol):
 
     intraday_data = ticker.history(period="1d", interval="1m", prepost=True)
     current_price = {
-        "price": ticker.fast_info.last_price,
+        "price": _latest_price(ticker, intraday_data),
         "time": datetime.now(ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S"),
     }
 
@@ -139,25 +151,66 @@ def parse_intraday_data(intraday_data):
 LIVE_STATES = {"PREPRE", "PRE", "REGULAR", "POST", "POSTPOST"}
 STATE_TTL_SECONDS = 60
 QUIET_SECONDS = 300
-_state_cache: dict[str, tuple[float, str]] = {}
+CACHE_MAX_SIZE = 512
+_state_cache: OrderedDict[str, tuple[float, str]] = OrderedDict()
+
+
+def _cache_get[T](
+    cache: OrderedDict[str, tuple[float, T]],
+    key: str,
+    ttl: float,
+    now: float | None = None,
+) -> T | None:
+    cached = cache.get(key)
+    if cached is None:
+        return None
+    if (time.monotonic() if now is None else now) - cached[0] >= ttl:
+        cache.pop(key, None)
+        return None
+    cache.move_to_end(key)
+    return cached[1]
+
+
+def _cache_set[T](
+    cache: OrderedDict[str, tuple[float, T]],
+    key: str,
+    value: T,
+    now: float | None = None,
+    max_size: int = CACHE_MAX_SIZE,
+) -> None:
+    cache[key] = (time.monotonic() if now is None else now, value)
+    cache.move_to_end(key)
+    while len(cache) > max_size:
+        cache.popitem(last=False)
+
+
+class MarketStateUnavailable(Exception):
+    """could not determine market state"""
 
 
 def market_state(symbol: str) -> str | None:
-    cached = _state_cache.get(symbol)
-    if cached is not None and time.monotonic() - cached[0] < STATE_TTL_SECONDS:
-        return cached[1]
+    cached = _cache_get(_state_cache, symbol, STATE_TTL_SECONDS)
+    if cached is not None:
+        return cached
     spend_yahoo_call()
     try:
         state = yf.Ticker(symbol).info.get("marketState") or "CLOSED"
     except Exception:
         return None
-    _state_cache[symbol] = (time.monotonic(), state)
+    _cache_set(_state_cache, symbol, state)
     return state
 
 
 def is_live(symbol: str) -> bool:
     state = market_state(symbol)
-    return state is None or state in LIVE_STATES
+    if state is None:
+        raise MarketStateUnavailable("could not connect to yfinance")
+    return state in LIVE_STATES
+
+
+class Tick(TypedDict):
+    time: float
+    price: float
 
 
 @asynccontextmanager
@@ -165,12 +218,12 @@ async def connect(symbol, on_message):
     spend_yahoo_call()
 
     def message_handler(trade_data):
-        message = {
-            "time": int(trade_data["time"]) / 1000,
-            "price": float(trade_data["price"]),
-        }
-        if trade_data:
-            on_message(message)
+        on_message(
+            {
+                "time": int(trade_data["time"]) / 1000,
+                "price": float(trade_data["price"]),
+            }
+        )
 
     async with yf.AsyncWebSocket() as websocket:
         await websocket.subscribe(symbol)
@@ -190,68 +243,24 @@ async def connect(symbol, on_message):
                 pass
 
 
-async def fetch_price(symbol):
-    last_price = None
-    current_price = None
+async def stream_ticks(symbol: str) -> AsyncIterator[Tick]:
+    queue: asyncio.Queue[Tick | None] = asyncio.Queue()
 
-    def on_message(message):
-        nonlocal current_price
-        current_price = {
-            k: (
-                datetime.fromtimestamp(message[k], ZoneInfo("America/Toronto")).strftime("%B %d at %H:%M:%S")
-                if k == "time"
-                else message[k]
-            )
-            for k in ["time", "price"]
-            if k in message
-        }
-
-    async with connect(symbol, on_message) as listener:
-        last_activity = time.monotonic()
+    async with connect(symbol, queue.put_nowait) as listener:
+        listener.add_done_callback(lambda _: queue.put_nowait(None))
         while True:
-            if current_price is not None and current_price != last_price:
-                last_price = current_price
-                last_activity = time.monotonic()
-                yield current_price
-            if listener.done():
-                listener.result()
-                return
-            if time.monotonic() - last_activity >= QUIET_SECONDS:
-                last_activity = time.monotonic()
+            try:
+                tick = await asyncio.wait_for(queue.get(), timeout=QUIET_SECONDS)
+            except TimeoutError:
                 if not await asyncio.to_thread(is_live, symbol):
                     return
+                continue
 
-            await asyncio.sleep(1)
-
-
-async def fetch_idcandle(symbol):
-    last_price = None
-    current_price = None
-
-    def on_message(message):
-        nonlocal current_price
-        current_price = {
-            k: (int(message[k]) if k == "time" else message[k])
-            for k in ["time", "price"]
-            if k in message
-        }
-
-    async with connect(symbol, on_message) as listener:
-        last_activity = time.monotonic()
-        while True:
-            if current_price is not None and current_price != last_price:
-                last_price = current_price
-                last_activity = time.monotonic()
-                yield current_price
-            if listener.done():
+            if tick is None:
                 listener.result()
                 return
-            if time.monotonic() - last_activity >= QUIET_SECONDS:
-                last_activity = time.monotonic()
-                if not await asyncio.to_thread(is_live, symbol):
-                    return
 
-            await asyncio.sleep(1)
+            yield tick
 
 
 class CurrencyUnavailable(Exception):
@@ -261,7 +270,7 @@ class CurrencyUnavailable(Exception):
 def listing_currency(symbol):
     spend_yahoo_call()
     try:
-        currency = yf.Ticker(symbol).fast_info.currency
+        currency = yf.Ticker(symbol).history_metadata["currency"]
     except KeyError:
         raise CurrencyUnavailable("invalid symbol")
     except Exception:
@@ -272,7 +281,7 @@ def listing_currency(symbol):
 
 
 PRICE_TTL_SECONDS = 60
-_price_cache: dict[str, tuple[float, Decimal]] = {}
+_price_cache: OrderedDict[str, tuple[float, Decimal]] = OrderedDict()
 
 
 class PriceUnavailable(Exception):
@@ -280,18 +289,88 @@ class PriceUnavailable(Exception):
 
 
 def last_price(symbol: str) -> Decimal:
-    cached = _price_cache.get(symbol)
-    if cached is not None and time.monotonic() - cached[0] < PRICE_TTL_SECONDS:
-        return cached[1]
+    cached = _cache_get(_price_cache, symbol, PRICE_TTL_SECONDS)
+    if cached is not None:
+        return cached
     if symbol in SEED_PRICES:
         return SEED_PRICES[symbol]
     spend_yahoo_call()
     try:
-        price = yf.Ticker(symbol).fast_info.last_price
+        price = yf.Ticker(symbol).history_metadata.get("regularMarketPrice")
     except Exception:
         raise PriceUnavailable("could not connect to yfinance")
     if price is None or not math.isfinite(price):
         raise PriceUnavailable(f"no price for {symbol}")
     value = Decimal(str(price))
-    _price_cache[symbol] = (time.monotonic(), value)
+    _cache_set(_price_cache, symbol, value)
     return value
+
+
+def last_prices(symbols: Iterable[str]) -> dict[str, Decimal | PriceUnavailable]:
+    now = time.monotonic()
+    results: dict[str, Decimal | PriceUnavailable] = {}
+    missing: list[str] = []
+
+    for symbol in dict.fromkeys(symbols):
+        cached = _cache_get(_price_cache, symbol, PRICE_TTL_SECONDS, now=now)
+        if cached is not None:
+            results[symbol] = cached
+        elif symbol in SEED_PRICES:
+            results[symbol] = SEED_PRICES[symbol]
+        else:
+            missing.append(symbol)
+
+    if not missing:
+        return results
+
+    if len(missing) == 1:
+        symbol = missing[0]
+        try:
+            results[symbol] = last_price(symbol)
+        except PriceUnavailable as error:
+            results[symbol] = error
+        except YahooRateLimited as error:
+            results[symbol] = PriceUnavailable(str(error))
+        return results
+
+    try:
+        spend_yahoo_call()
+    except YahooRateLimited as error:
+        for symbol in missing:
+            results[symbol] = PriceUnavailable(str(error))
+        return results
+
+    try:
+        df = yf.download(
+            missing,
+            period="5d",
+            progress=False,
+            group_by="ticker",
+            auto_adjust=False,
+            threads=2,
+        )
+    except Exception:
+        for symbol in missing:
+            results[symbol] = PriceUnavailable("could not connect to yfinance")
+        return results
+
+    fetched_at = time.monotonic()
+    available = (
+        set(df.columns.get_level_values(0))
+        if df is not None and not df.empty and isinstance(df.columns, pd.MultiIndex)
+        else set()
+    )
+    for symbol in missing:
+        price: float | None = None
+        if symbol in available and "Close" in df[symbol]:
+            closes = df[symbol]["Close"].dropna()
+            if not closes.empty:
+                price = float(closes.iloc[-1])
+        if price is None or not math.isfinite(price):
+            results[symbol] = PriceUnavailable(f"no price for {symbol}")
+        else:
+            value = Decimal(str(price))
+            _cache_set(_price_cache, symbol, value, now=fetched_at)
+            results[symbol] = value
+
+    return results

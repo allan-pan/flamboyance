@@ -17,7 +17,7 @@ from routers.yfinance_api import (
     CurrencyUnavailable,
     PriceUnavailable,
     YahooRateLimited,
-    last_price,
+    last_prices,
     listing_currency,
 )
 from sqlalchemy import CheckConstraint, DateTime, Numeric, UniqueConstraint, text
@@ -438,7 +438,7 @@ def holdings(session: SessionDep, current_user: CurrentUser):
     currencies = {trades[0].currency for trades in by_symbol.values()}
     rates = latest_cad_rates(session, currencies, today)
 
-    rows = []
+    active = []
     for symbol in sorted(by_symbol):
         trades_for_symbol = by_symbol[symbol]
         steps = compute_acb(
@@ -447,9 +447,12 @@ def holdings(session: SessionDep, current_user: CurrentUser):
         )
         if not steps or steps[-1].shares_held_after == 0:
             continue
+        active.append((symbol, trades_for_symbol[0].currency, steps[-1]))
 
-        last = steps[-1]
-        currency = trades_for_symbol[0].currency
+    prices = last_prices(symbol for symbol, _, _ in active)
+
+    rows = []
+    for symbol, currency, last in active:
         cost = last.total_cost_after.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         row = {
             "symbol": symbol,
@@ -464,7 +467,10 @@ def holdings(session: SessionDep, current_user: CurrentUser):
             "note": None,
         }
         try:
-            price = last_price(symbol)
+            price_result = prices[symbol]
+            if isinstance(price_result, PriceUnavailable):
+                raise price_result
+            price = price_result
             if currency not in rates:
                 raise RateUnavailable(f"no {currency} rate {today}")
             rate = rates[currency]
